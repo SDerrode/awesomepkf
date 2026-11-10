@@ -155,9 +155,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-import mpmath as mp  # noqa: E402
-import numpy as np  # noqa: E402
-from scipy.linalg import LinAlgError, cho_factor, cho_solve, solve_discrete_lyapunov  # noqa: E402
+import mpmath as mp
+import numpy as np
+from scipy.linalg import LinAlgError, cho_factor, cho_solve, solve_discrete_lyapunov
 
 try:  # the library must be importable (PYTHONPATH=/path/to/awesomePKF)
     import prg  # noqa: F401
@@ -166,9 +166,9 @@ except ImportError:  # pragma: no cover - convenience fallback
     if _root:
         sys.path.insert(0, _root)
 
-import prg.classes.linear_pks as _lpk  # noqa: E402
-import prg.classes.pkf as _pkfmod  # noqa: E402
-from prg.classes.linear_pks import (  # noqa: E402
+import prg.classes.linear_pks as _lpk
+import prg.classes.pkf as _pkfmod
+from prg.classes.linear_pks import (
     Linear_PKS_BF,
     Linear_PKS_DWY,
     Linear_PKS_MBF,
@@ -177,12 +177,12 @@ from prg.classes.linear_pks import (  # noqa: E402
     Linear_PKS_VAR,
     _cond_xy,
 )
-from prg.classes.param_linear import ParamLinear  # noqa: E402
-from prg.classes.matrix_diagnostics import InvertibleMatrix  # noqa: E402
-from prg.classes.matrix_diagnostics.status import Status  # noqa: E402
-from prg.classes.pkf import PKF  # noqa: E402
-from prg.models.linear._amq import LinearAmQ  # noqa: E402
-from prg.utils.exceptions import InvertibilityError  # noqa: E402
+from prg.classes.matrix_diagnostics import InvertibleMatrix
+from prg.classes.matrix_diagnostics.status import Status
+from prg.classes.param_linear import ParamLinear
+from prg.classes.pkf import PKF
+from prg.models.linear._amq import LinearAmQ
+from prg.utils.exceptions import InvertibilityError
 
 HERE = Path(__file__).resolve().parent
 LETTER = HERE.parent
@@ -689,7 +689,7 @@ def mp_inv(M):
             if r != col:
                 f = a[r][col]
                 if f != 0:
-                    a[r] = [vr - f * vc for vr, vc in zip(a[r], a[col])]
+                    a[r] = [vr - f * vc for vr, vc in zip(a[r], a[col], strict=False)]
     out = np.empty((n, n), dtype=object)
     for i in range(n):
         out[i, :] = a[i][n:]
@@ -883,18 +883,18 @@ def mp_dense_conditioning(A, R, Pz0, y, q, dps=DPS):
 
 def mp_rel_diff(xa, xb, Pa, Pb, Ca=None, Cb=None):
     """Max relative differences between two mp solutions (computed in mp, then float)."""
-    num = max(mp.sqrt(sum(v ** 2 for v in (a - b).ravel())) for a, b in zip(xa, xb))
+    num = max(mp.sqrt(sum(v ** 2 for v in (a - b).ravel())) for a, b in zip(xa, xb, strict=False))
     den = max(mp.sqrt(sum(v ** 2 for v in a.ravel())) for a in xa)
     mean_d = float(num / den)
     cov_d = 0.0
-    for a, b in zip(Pa, Pb):
+    for a, b in zip(Pa, Pb, strict=False):
         diff = mp.matrix((a - b).tolist())
         ref = mp.matrix(b.tolist())
         cov_d = max(cov_d, float(mp.mnorm(diff, "f") / mp.mnorm(ref, "f")))
     lag_d = None
     if Ca is not None:
         lag_d = 0.0
-        for a, b in zip(Ca, Cb):
+        for a, b in zip(Ca, Cb, strict=False):
             diff = mp.matrix((a - b).tolist())
             ref = mp.matrix(b.tolist())
             lag_d = max(lag_d, float(mp.mnorm(diff, "f") / mp.mnorm(ref, "f")))
@@ -922,7 +922,7 @@ def run_library(cls, param, X, Y, q, control=False, bfilter=None):
         _lpk._dwy_backward_filter = bfilter
     try:
         s.process_N_data_smoother(N=N, data_generator=gen)
-    except Exception as e:  # noqa: BLE001 - every library failure is a result
+    except Exception as e:
         where = None
         for fr in traceback.extract_tb(e.__traceback__):
             if f"{os.sep}prg{os.sep}" in fr.filename:
@@ -1114,7 +1114,7 @@ def _relerr(a_list, b_list):
     """max_n ||a_n - b_n||_2 / ||b_n||_2 and its argmax (b exact). Entries a_n = None (not
     computed) are skipped; a non-finite a_n counts as an infinite error, stored as 1e308."""
     r = []
-    for a, b in zip(a_list, b_list):
+    for a, b in zip(a_list, b_list, strict=False):
         if a is None:
             r.append(np.nan)
             continue
@@ -1203,7 +1203,7 @@ def conditioning(inst, model, q, ref, ex, dense_J=True):
         ie["Pb_min_eig_float"] = float(min(np.linalg.eigvalsh(np.atleast_2d(x))[0] for x in Pb))
         # spectral radius of the X block of the reversed transition, max over n
         ie["rho_Ab_xx_max"] = float(max(spectral_radius(m[:P]) for m in ex["Mb"]))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         cf["backward_filter_error"] = f"{type(e).__name__}: {e}"
         # bitwise replicate of the library filter, stopped at its first numpy failure
         with np.errstate(all="ignore"):
@@ -1428,7 +1428,7 @@ def _stock_vs_control(stock_runs, ctrl_runs, xref_norm, ref):
     max_n ||P_lib - P_ctrl||_2 / ||P_ref,n||_2 (raw covariances); bitwise equality."""
     den = np.linalg.norm(ref.P, ord=2, axis=(1, 2))
     md, cd, bit = [], [], []
-    for a, b, nx in zip(stock_runs, ctrl_runs, xref_norm):
+    for a, b, nx in zip(stock_runs, ctrl_runs, xref_norm, strict=False):
         if a["error"] is not None or b["error"] is not None:
             continue
         (xa, Pa), (xb, Pb) = a["_arrays"], b["_arrays"]
@@ -1577,7 +1577,7 @@ def crosscheck_case(task):
     model = build_model(regime, q, value, gen, model_id)
     param = make_param(model, q)
     A, R, Pz0 = param.A, param.mQ, param.Pz0
-    X, Y = simulate(model, q, 0)
+    _, Y = simulate(model, q, 0)
     ref = LiftedReference(A, R, Pz0, q, N)
     x60 = ref.mean(Y)
     # (i) KF + RTS covariance form, full record
@@ -1621,7 +1621,7 @@ def scale_probe(task):
     outs = {}
     try:
         param = make_param(model, q)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         row["param_error"] = f"{type(e).__name__}: {e}"
         return {"q": q, "row": row, "outs": outs}
     for name, cls in SMOOTHERS.items():
@@ -1727,7 +1727,7 @@ def consistency_cell(at):
     for base in VARIANTS.values():
         rows = [(d, ct) for c in at for (b, d, ct) in _cons_pairs(c) if b == base]
         sv = [ct["stock_vs_control"] for _, ct in rows]
-        both = [(d, ct, x) for (d, ct), x in zip(rows, sv) if d["n_failed"] == 0 and ct["n_failed"] == 0]
+        both = [(d, ct, x) for (d, ct), x in zip(rows, sv, strict=False) if d["n_failed"] == 0 and ct["n_failed"] == 0]
         cdiff = [x["cov_diff_max"] for _, _, x in both]
         mdiff = [x["mean_diff_max"] for _, _, x in both]
         ratio, lib_better, lib_worse, rel = [], 0, 0, []
@@ -1838,9 +1838,9 @@ def summarise_random(rc):
     out = {}
     for reg in REGIMES:
         out[reg] = {}
-        for gen in list(GENS) + ["all"]:
+        for gen in [*list(GENS), "all"]:
             out[reg][gen] = {}
-            for q in list(QS) + ["all"]:
+            for q in [*list(QS), "all"]:
                 sel = [c for c in rc if c["regime"] == reg and (gen == "all" or c["gen"] == gen)
                        and (q == "all" or c["q"] == q)]
                 if not sel:
@@ -2350,7 +2350,7 @@ def make_figure(results, path):
     left_in, wpan, wab = 0.50, 0.69, 0.46
     seps = (0.08, 0.09, 0.09)
     xs_in = [left_in]
-    for w, sp in zip((wpan, wpan, wpan), seps):
+    for w, sp in zip((wpan, wpan, wpan), seps, strict=False):
         xs_in.append(xs_in[-1] + w + sp)
     ws_in = [wpan, wpan, wpan, wab]
     axes = np.empty((len(regs), 4), dtype=object)
@@ -2715,7 +2715,7 @@ def make_letter_figure(results, path, layout="2x2wide", scale=1.0, stat="max"):
         ax.set_xlabel(LETTER_XLABEL[reg], fontsize=11 if layout == "2x2wide" else 9, labelpad=1.5)
         ax.text(0.015, 0.97, LETTER_PANEL[reg], transform=ax.transAxes, ha="left", va="top",
                 fontsize=10 if layout == "2x2wide" else 8, zorder=10,
-                bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="none", alpha=0.85))
+                bbox={"boxstyle": "square,pad=0.15", "fc": "white", "ec": "none", "alpha": 0.85})
     y_mid = 0.5 * (axes["D"].get_position().y1 + axes[regs[ncols * (nrows - 1)]].get_position().y0)
     fig.text(0.004, y_mid, "maximum covariance error" if stat == "max" else "covariance error",
              rotation=90, ha="left", va="center",
@@ -2771,8 +2771,8 @@ def print_random_families(results):
     W = 23
     for reg, spec in REGIMES.items():
         pn = spec["param"]
-        for gen in list(GENS) + ["all"]:
-            for q in list(QS) + ["all"]:
+        for gen in [*list(GENS), "all"]:
+            for q in [*list(QS), "all"]:
                 blk = rs[reg][gen].get(str(q))
                 if not blk or (gen == "all") != (q == "all"):
                     continue    # print G1/G2 x q=1/2 and the pooled all/all only
@@ -2808,8 +2808,11 @@ def print_random_families(results):
                 print("  [mean classes] P/s/e of the mean error")
                 for iv in sorted(blk, key=int):
                     row = blk[iv]
+                    def _pse(lm):
+                        return f"P{lm['persistent']}s{lm['start-up']}e{lm['end']}"
+
                     print(f"  {row['value']:>7.0e} " + "".join(
-                        f"{'P%ds%de%d' % (row[nm]['loc_mean']['persistent'], row[nm]['loc_mean']['start-up'], row[nm]['loc_mean']['end']):>{W}}"
+                        f"{_pse(row[nm]['loc_mean']):>{W}}"
                         for nm in NAMES))
                 causes = []
                 for iv in sorted(blk, key=int):
@@ -3392,8 +3395,8 @@ def replicate_selfcheck(task):
         b = [np.array(h["Xkp1_smooth"]) for h in s2.history]
         Pa = [np.array(h["PXXkp1_smooth"]) for h in s1.history]
         Pb_ = [np.array(h["PXXkp1_smooth"]) for h in s2.history]
-        res[name] = {"bitwise_identical": bool(all(np.array_equal(x, y) for x, y in zip(a, b))
-                                               and all(np.array_equal(x, y) for x, y in zip(Pa, Pb_)))}
+        res[name] = {"bitwise_identical": bool(all(np.array_equal(x, y) for x, y in zip(a, b, strict=False))
+                                               and all(np.array_equal(x, y) for x, y in zip(Pa, Pb_, strict=False)))}
     return res
 
 
@@ -3482,8 +3485,7 @@ def main():
             vals = spec["values"]
             idx = [0, len(vals) - 1] if args.quick else range(len(vals))
             for q in QS:
-                for i in idx:
-                    tasks.append((reg, q, i, vals[i], n_seeds, None, None, False))
+                tasks.extend((reg, q, i, vals[i], n_seeds, None, None, False) for i in idx)
         rf_tasks = []
         for reg in REGIMES:
             vals = RF_VALUES[reg]
@@ -3491,8 +3493,7 @@ def main():
             for gen in GENS:
                 for q in QS:
                     for j in range(n_rf):
-                        for i in idx:
-                            rf_tasks.append((reg, q, i, vals[i], rf_seeds, gen, j, True))
+                        rf_tasks.extend((reg, q, i, vals[i], rf_seeds, gen, j, True) for i in idx)
         xtasks = [(reg, q, spec["values"][-1], None, None) for reg, spec in REGIMES.items() for q in QS]
         ks = [0, 25, 26, 51] if args.quick else SCALE_EXPS
         stasks = [(q, k) for q in QS for k in ks]
@@ -3515,7 +3516,7 @@ def main():
             cross_rf = [f.result() for f in fx2]
             scale = assemble_scale_control([f.result() for f in fs])
             selfcheck = [f.result() for f in fk]
-        import matplotlib
+        import matplotlib as mpl
         import scipy
         results = {
             "meta": {
@@ -3540,7 +3541,7 @@ def main():
                 "random_families": {
                     "generators": {g: GENERATORS[g].__doc__ for g in GENS},
                     "models_per_generator_and_q": n_rf, "seeds": rf_seeds,
-                    "values": {k: v for k, v in RF_VALUES.items()},
+                    "values": dict(RF_VALUES.items()),
                     "n_cases": len(rf_tasks),
                     "statistics": "per model: max over its seeds of each error (covariances are "
                                   "seed-independent); per cell: median / 90th percentile (numpy "
@@ -3564,7 +3565,7 @@ def main():
                 "workers": args.workers,
                 "versions": {"python": sys.version.split()[0], "numpy": np.__version__,
                              "scipy": scipy.__version__, "mpmath": mp.__version__,
-                             "matplotlib": matplotlib.__version__,
+                             "matplotlib": mpl.__version__,
                              "prg_path": str(Path(sys.modules["prg"].__file__).parent)},
                 "regimes": {k: {kk: vv for kk, vv in v.items() if kk != "xlabel"}
                             for k, v in REGIMES.items()},

@@ -11,9 +11,9 @@ from pathlib import Path
 import matplotlib as mpl
 
 mpl.use("Agg")
-import matplotlib.font_manager as fm  # noqa: E402
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, Rectangle  # noqa: E402
+import matplotlib.font_manager as fm
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyArrowPatch, Rectangle
 
 OUT = Path(__file__).resolve().parent.parent / "figures" / "elimination_orders"
 
@@ -56,7 +56,7 @@ for x0, name, who, mode in PANELS:
             ax.add_patch(Rectangle((x0 + j * B, TOP - (i + 1) * B), B, B, fc=fc, ec="white", lw=0.6))
     ax.add_patch(Rectangle((x0, TOP - NB * B), NB * B, NB * B, fill=False, ec="black", lw=0.6))
 
-    def c(k):
+    def c(k, x0=x0):
         return x0 + (k + 0.5) * B, TOP - (k + 0.5) * B
 
     o = 0.10

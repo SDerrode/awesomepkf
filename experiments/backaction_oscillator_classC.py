@@ -35,7 +35,7 @@ from scipy.optimize import minimize
 from scipy.stats import t as student_t
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import backaction_oscillator as bo  # noqa: E402
+import backaction_oscillator as bo
 
 OUT_JSON = Path(__file__).resolve().parent / "backaction_oscillator_classC_results.json"
 

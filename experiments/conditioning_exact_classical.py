@@ -47,9 +47,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import numpy as np  # noqa: E402
-
-import conditioning_exact as ce  # noqa: E402
+import conditioning_exact as ce
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 OUT_JSON = HERE / "conditioning_exact_classical_results.json"
@@ -165,13 +164,12 @@ def main():
             for gen in TEXTBOOK:
                 for q in ce.QS:
                     for j in range(n_rf):
-                        for i in idx:
-                            tasks.append((reg, q, i, vals[i], args.rf_seeds, gen, j, True))
+                        tasks.extend((reg, q, i, vals[i], args.rf_seeds, gen, j, True) for i in idx)
         # The library refuses to build a model whose R or Pz0 fails its covariance check
         # (cond >= 1e12): such sweep points are skipped and listed.
         skipped, kept = [], []
         for t in tasks:
-            reg, q, i, v, _, gen, j, _ = t
+            reg, q, _i, v, _, gen, j, _ = t
             try:
                 ce.make_param(build_model_textbook(reg, q, v, gen, j), q)
                 kept.append(t)

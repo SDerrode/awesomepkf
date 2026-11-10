@@ -180,18 +180,19 @@ def random_case(p: int, q: int, N: int, seed: int, tv: bool) -> dict:
 def analyse(case: dict, bk) -> tuple[dict, dict]:
     p, q, N = case["p"], case["q"], case["N"]
     d = p + q
-    inv, Z, I = bk.inv, bk.zeros, bk.eye
+    inv, Z, Id = bk.inv, bk.zeros, bk.eye
     A = [None] + [bk.arr(a) for a in case["A"][1:]]
     R = [None] + [bk.arr(r) for r in case["R"][1:]]
     m0, P0 = bk.arr(case["m0"]), bk.arr(case["P0"])
     y = [bk.arr(v) for v in case["y"]]
     ix, iy = slice(0, p), slice(p, d)
-    E = Z((d, p)); E[:p, :] = I(p)
-    F = Z((d, q)); F[p:, :] = I(q)
+    E = Z((d, p)); E[:p, :] = Id(p)
+    F = Z((d, q)); F[p:, :] = Id(q)
     M = [None] + [A[n][:, :p] for n in range(1, N + 1)]
     Ri = [None] + [inv(R[n]) for n in range(1, N + 1)]
     c = [None] + [F @ y[n] - A[n][:, p:] @ y[n - 1] for n in range(1, N + 1)]
-    cat = lambda a, b: np.concatenate([a, b])
+    def cat(a, b):
+        return np.concatenate([a, b])
 
     def bd(Pxx):                       # blkdiag(Pxx, 0_q)
         out = Z((d, d)); out[:p, :p] = Pxx
@@ -201,8 +202,12 @@ def analyse(case: dict, bk) -> tuple[dict, dict]:
         S = P[iy, iy]; K = P[ix, iy] @ inv(S)
         return m[ix] + K @ (yy - m[iy]), P[ix, ix] - K @ P[iy, ix], S, K
 
-    blk = lambda X, i, j: X[p * i:p * (i + 1), p * j:p * (j + 1)]
-    seg = lambda v, i: v[p * i:p * (i + 1)]
+    def blk(X, i, j):
+        return X[p * i:p * (i + 1), p * j:p * (j + 1)]
+
+    def seg(v, i):
+        return v[p * i:p * (i + 1)]
+
     res: dict = {}
 
     # ---------- exact reference: joint precision of z_{0:N} (forward factorisation) ----
@@ -311,7 +316,7 @@ def analyse(case: dict, bk) -> tuple[dict, dict]:
     lam[N], Lm[N] = Z(p), Z((p, p))
     for n in range(N, 0, -1):
         Si = inv(S[n])
-        Fn = Z((d, p)); Fn[:p, :] = I(p); Fn[p:, :] = -K[n].T          # (I_p; -K_n^T)
+        Fn = Z((d, p)); Fn[:p, :] = Id(p); Fn[p:, :] = -K[n].T          # (I_p; -K_n^T)
         mu[n] = cat(lam[n], Si @ io[n] - K[n].T @ lam[n])
         Gam[n] = Fn @ Lm[n] @ Fn.T
         Gam[n][p:, p:] = Gam[n][p:, p:] + Si
@@ -464,14 +469,14 @@ def library_checks(case: dict, own: dict, L: dict) -> tuple[dict, dict]:
         if name == "MBF":
             code, line = L["mbf_code"], L["mbf_line"]
 
-            def local(frame, event, arg):
+            def local(frame, event, arg, line=line):
                 if event == "line" and frame.f_lineno == line:
                     loc = frame.f_locals
                     cap[loc["n"] - 1] = (np.array(loc["lam"], float).ravel().copy(),
                                          np.array(loc["Lam"], float).copy())
                 return local
 
-            def glob(frame, event, arg):
+            def glob(frame, event, arg, code=code):
                 return local if frame.f_code is code else None
 
             old = sys.gettrace()

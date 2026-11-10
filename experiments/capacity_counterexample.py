@@ -22,7 +22,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import classical_vs_pairwise_exact as cv  # noqa: E402
+import classical_vs_pairwise_exact as cv
 
 OUT_JSON = Path(__file__).resolve().parent / "capacity_counterexample_results.json"
 W = np.linspace(-np.pi, np.pi, 1024, endpoint=False) + np.pi / 1024
@@ -58,7 +58,9 @@ def unpack(th):
 def pack(A, R):
     """Inverse of `unpack` for a stable member of C (|A^xx|, |A^yy| < 1, R > 0)."""
     L = np.linalg.cholesky(0.5 * (R + R.T))
-    clip = lambda v: float(np.clip(v, -0.999, 0.999))
+    def clip(v):
+        return float(np.clip(v, -0.999, 0.999))
+
     return np.array([np.arctanh(clip(A[0, 0])), A[1, 0], np.arctanh(clip(A[1, 1])),
                      np.log(L[0, 0]), L[1, 0], np.log(L[1, 1])])
 

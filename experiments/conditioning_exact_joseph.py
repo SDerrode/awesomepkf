@@ -30,12 +30,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import numpy as np  # noqa: E402
-from scipy.linalg import LinAlgError, cho_factor, cho_solve  # noqa: E402
+import conditioning_exact as ce
+import numpy as np
+from scipy.linalg import LinAlgError, cho_factor, cho_solve
 
-import conditioning_exact as ce  # noqa: E402
-import prg.classes.linear_pks as _lpk  # noqa: E402
-from prg.utils.exceptions import CovarianceError  # noqa: E402
+import prg.classes.linear_pks as _lpk
+from prg.utils.exceptions import CovarianceError
 
 HERE = Path(__file__).resolve().parent
 OUT_JSON = HERE / "conditioning_exact_joseph_results.json"
@@ -135,8 +135,7 @@ def main():
             for gen in ce.GENS:
                 for q in ce.QS:
                     for j in range(n_rf):
-                        for i in idx:
-                            tasks.append((reg, q, i, vals[i], args.rf_seeds, gen, j, True))
+                        tasks.extend((reg, q, i, vals[i], args.rf_seeds, gen, j, True) for i in idx)
         lib = ce.library_info()
         with ProcessPoolExecutor(max_workers=args.workers) as ex:
             rcases = [f.result() for f in [ex.submit(ce.run_case, t) for t in tasks]]

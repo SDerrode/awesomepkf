@@ -118,9 +118,13 @@ def exact_lrt(A0, Q, p, q, Y, start_free):
                                    options={"xatol": 1e-9, "fatol": 1e-12, "maxiter": 4000}))
         return min(rs, key=lambda r: r.fun)
 
-    f0 = lambda t: -y_loglik(Y, build(np.zeros((p, q)), t.reshape(q, q)), Q, p, q)
+    def f0(t):
+        return -y_loglik(Y, build(np.zeros((p, q)), t.reshape(q, q)), Q, p, q)
+
     r0 = best(f0, [A0[p:, p:].ravel()])
-    f1 = lambda t: -y_loglik(Y, build(t[:p * q].reshape(p, q), t[p * q:].reshape(q, q)), Q, p, q)
+    def f1(t):
+        return -y_loglik(Y, build(t[:p * q].reshape(p, q), t[p * q:].reshape(q, q)), Q, p, q)
+
     r1 = best(f1, [np.concatenate([np.zeros(p * q), r0.x]), start_free])
     return max(2.0 * (r0.fun - r1.fun), 0.0)
 

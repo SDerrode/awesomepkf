@@ -153,7 +153,7 @@ def var_order_bic(Z, pmax=8):
     for p in range(1, pmax + 1):
         Y = Z[p:]
         lags = [Z[p - 1 - k:T - 1 - k] for k in range(p)]
-        Xr = np.column_stack([np.ones(len(Y))] + lags)
+        Xr = np.column_stack([np.ones(len(Y)), *lags])
         Bc = np.linalg.lstsq(Xr, Y, rcond=None)[0]
         E = Y - Xr @ Bc
         _, ld = np.linalg.slogdet((E.T @ E) / len(Y))
@@ -306,7 +306,7 @@ def main(B=500, seed=1):
     rows, chemo_stat, chemo_nulls = [], None, None
     print(f"{'test':32s} {'N':>5s} {'Lambda':>9s} {'p_boot':>8s} {'p_surr':>8s} {'surr_q95':>9s}  verdict")
     for i, (lab, Z) in enumerate(tests):
-        stat, ps, pc, nulls, pb, q95 = detect(Z, B=B, seed=seed + i)
+        stat, ps, _pc, nulls, pb, q95 = detect(Z, B=B, seed=seed + i)
         rows.append((lab, len(Z), stat, pb, ps, q95))
         v = "REJECT" if ps < 0.05 else "keep"
         print(f"{lab:32s} {len(Z):5d} {stat:9.2f} {pb:8.3f} {ps:8.3f} {q95:9.2f}  {v}")
@@ -314,7 +314,6 @@ def main(B=500, seed=1):
             chemo_stat, chemo_nulls = stat, nulls
 
     # negative control: distribution of Lambda over circular shifts of the driver
-    rng_sh = np.random.default_rng(seed + 777)
     shifts = np.unique(np.linspace(10, len(rot) - 10, 110).astype(int))
     lam_sh = np.array([lrt(np.column_stack([algae, np.roll(rot, int(k))]))[0] for k in shifts])
     print(f"\ncontrol over {len(lam_sh)} shifts: median {np.median(lam_sh):.2f}  "

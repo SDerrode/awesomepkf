@@ -751,7 +751,7 @@ def classC_match_family(At, Rt, truths: dict) -> dict:
                 "note": "no feasible exact-match member (R not PD for every |a| < 1)"}
     lo, hi = float(min(feas)), float(max(feas))
     step = agrid[1] - agrid[0]
-    contiguous = len(feas) == int(round((hi - lo) / step)) + 1
+    contiguous = len(feas) == round((hi - lo) / step) + 1
     nw_chk = 4096
     St = spectra(At, Rt, nw_chk)
     Ht = St[:, 0, 1] / St[:, 1, 1]
@@ -778,7 +778,7 @@ def classC_match_family(At, Rt, truths: dict) -> dict:
                "kl_rate_ratio_to_projection": kl / kl_proj if kl_proj > 1e-12 else None,
                "y_var_ratio_calibrated": y_var_ratio(A, kappa * R, At, Rt, 1)}
         for N in Ns:
-            rec[f"N{N}"] = truths[N].eval(A, kappa * R, mid_vs=am_cal if (mid and N == Ns[-1])
+            rec[f"N{N}"] = truths[N].eval(A, kappa * R, mid_vs=am_cal if (mid and Ns[-1] == N)
                                           else None)
         return rec
 
@@ -793,14 +793,14 @@ def classC_match_family(At, Rt, truths: dict) -> dict:
                           options={"xatol": 1e-6})
     best = member(float(opt.x))
     # keep the better of the bounded search and the sample (guards a non-unimodal curve)
-    cand = min(sample + [best], key=lambda r: r[f"N{n0}"]["mse"])
-    allm = sample + [best]
+    cand = min([*sample, best], key=lambda r: r[f"N{n0}"]["mse"])
+    allm = [*sample, best]
     return {"exists": True, "b": float(cand["b"]), "stable": bool(cand["stable"]),
             "a_interval": [lo, hi], "a_interval_contiguous": contiguous,
             "laurent_t": [tm1, t0, t1],
             "max_abs_H_m_minus_H_t_over_family": max(r["max_abs_H_m_minus_H_t"] for r in allm),
             "max_abs_penalty_inf_pct_over_family": max(abs(r["penalty_inf_pct"]) for r in allm),
-            "max_mid_record_vs_asym_N%d" % Ns[-1]: max(r[f"N{Ns[-1]}"]["mid_record_vs_asym_maxabs"]
+            f"max_mid_record_vs_asym_N{Ns[-1]}": max(r[f"N{Ns[-1]}"]["mid_record_vs_asym_maxabs"]
                                                     for r in allm),
             "kl_rate_classical_projected": kl_proj,
             "kl_rate_ratio_range_over_sample": (
@@ -1045,7 +1045,7 @@ def capacity_search(At, Rt, p, q, kind, region, starts: dict, truths: dict, pool
              1.0 if xs == "unit" else "jac") for _, th0, xs in th_starts]
     runs = [{"start": name, "end_penalty_pct": pen, "nfev": nfev, "th": x,
              "x_scale": 1.0 if xs == "unit" else "jac"}
-            for (name, _, xs), (x, pen, nfev) in zip(th_starts, pool.map(_cap_worker, jobs))]
+            for (name, _, xs), (x, pen, nfev) in zip(th_starts, pool.map(_cap_worker, jobs), strict=False)]
     runs.sort(key=lambda t: t["end_penalty_pct"])
     base_inf = asym_metrics(At, Rt, At, Rt, p)["mse"]
     Ns = sorted(truths)
@@ -1080,7 +1080,7 @@ def capacity_search(At, Rt, p, q, kind, region, starts: dict, truths: dict, pool
         jobs = [(At, Rt, p, q, kind, region, r_["th"], NW_CONT, SR_CAP_CONT, SR_HARD_CONT,
                  MAX_NFEV_CONT, r_["x_scale"]) for r_ in runs[:3]]
         cont = sorted(pool.map(_cap_worker, jobs), key=lambda t: t[1])
-        cbest, (Acb, _) = describe(cont[0][0])
+        cbest, (_, _) = describe(cont[0][0])
         out["continuation"] = {
             "note": (f"3 best runs continued with the cap raised to {SR_CAP_CONT} (grid "
                      f"{NW_CONT}): the class infimum over the region is approached at the "
@@ -1268,7 +1268,7 @@ def mc_validate(At, Rt, p, q, N, models: dict, exact: dict, seeds: int) -> dict:
     params = {name: param(*AR) for name, AR in models.items()}
     mse = {k: [] for k in models}
     nees = {k: [] for k in models}
-    cov_gap = {k: 0.0 for k in models}
+    cov_gap = dict.fromkeys(models, 0.0)
     t0 = time.time()
     for s in range(seeds):
         data = Linear_PKF(p_true, sKey=s).simulate_N_data(N)
@@ -1414,21 +1414,20 @@ def mc_validate_unstable(seeds: int, N: int = N_STEPS) -> dict:
 # Figure
 # ----------------------------------------------------------------------------
 STYLE = {  # Okabe-Ito, explicit on every call
-    "pairwise": dict(color="#0072B2", marker="o", ls="-", label="pairwise (true model)"),
-    "classical_projected": dict(color="#D55E00", marker="^", ls="-.",
-                                label=r"classical $\mathbf{A}^{xy}{=}0$, KL fit"),
-    "textbook_projected": dict(color="#009E73", marker="D", ls=":",
-                               label=r"textbook $y_n{=}Hx_n{+}v_n$, KL fit"),
-    "ablated": dict(color="#CC79A7", marker="s", ls="--",
-                    label=r"ablated (true, $\mathbf{A}^{xy}{\to}0$)"),
+    "pairwise": {"color": "#0072B2", "marker": "o", "ls": "-", "label": "pairwise (true model)"},
+    "classical_projected": {"color": "#D55E00", "marker": "^", "ls": "-.",
+                                "label": r"classical $\mathbf{A}^{xy}{=}0$, KL fit"},
+    "textbook_projected": {"color": "#009E73", "marker": "D", "ls": ":",
+                               "label": r"textbook $y_n{=}Hx_n{+}v_n$, KL fit"},
+    "ablated": {"color": "#CC79A7", "marker": "s", "ls": "--",
+                    "label": r"ablated (true, $\mathbf{A}^{xy}{\to}0$)"},
 }
 ORDER = ["pairwise", "classical_projected", "textbook_projected", "ablated"]
 
 
 def make_figure(res: dict) -> None:
-    import matplotlib
-    matplotlib.use("Agg")
     import matplotlib as mpl
+    mpl.use("Agg")
     import matplotlib.font_manager as fm
     avail = {f.name for f in fm.fontManager.ttflist}
     font = next((f for f in ("Arial", "Helvetica", "Liberation Sans") if f in avail),
@@ -1593,7 +1592,7 @@ def derive_text(res: dict) -> None:
     # textbook: share of the N->inf KL-fit penalty that the class itself cannot remove
     tb_cap = [e["textbook"]["best_value_pct"] for e in cap["per_rho"][:len(RHOS)]]
     tb_kl = ga["penalty_pct"]["textbook_projected"]
-    tb_frac = [1.0 - c / k for c, k in zip(tb_cap, tb_kl)]
+    tb_frac = [1.0 - c / k for c, k in zip(tb_cap, tb_kl, strict=False)]
     d["textbook_fit_rule_share_inf"] = {
         "rho": g["rho"], "capacity_inf_pct": tb_cap, "kl_fit_inf_pct": tb_kl,
         "share_of_kl_fit_penalty_due_to_fitting_rule": tb_frac,
@@ -1705,7 +1704,7 @@ def main() -> dict:
                     help="re-render the figure from the JSON only (no computation)")
     args = ap.parse_args()
     if args.replot:
-        with open(JSON_OUT) as fh:
+        with JSON_OUT.open() as fh:
             saved = json.load(fh)
         make_figure({"rho": saved["rho_grid"]["rho"], "mse": saved["rho_grid"]["mse"],
                      "nees": saved["rho_grid"]["nees"]})
@@ -1944,15 +1943,15 @@ def main() -> dict:
     # ---- 4. old design + rho=1 decomposition (reference only) -----------------
     old = {"rho": RHOS.tolist(),
            "note": "old design: rho scales A^xy=0.4rho AND R^xy=0.05rho",
-           "penalty_pct": {k: [] for k in names + ["ablated_old"]},
-           "nees": {k: [] for k in names + ["ablated_old"]}}
+           "penalty_pct": {k: [] for k in [*names, "ablated_old"]},
+           "nees": {k: [] for k in [*names, "ablated_old"]}}
     for rho in RHOS:
         At = A_true(rho)
         Rt = np.array([[0.10, 0.05 * rho], [0.05 * rho, 0.10]])
         comps, _ = comparators_main(At, Rt, p, q)
         comps["ablated_old"] = (A_true(0.0), np.diag([0.10, 0.10]))
         ev = evaluate(At, Rt, p, q, N, comps)
-        for k in names + ["ablated_old"]:
+        for k in [*names, "ablated_old"]:
             old["penalty_pct"][k].append(ev[k]["penalty_pct"])
             old["nees"][k].append(ev[k]["nees"])
     res["old_design_reference"] = old
@@ -2043,7 +2042,7 @@ def main() -> dict:
     res["precision_route_check"] = precision_route_check()
     derive_text(res)
     res["runtime_total_s"] = time.time() - t_start
-    with open(JSON_OUT, "w") as fh:
+    with JSON_OUT.open("w") as fh:
         json.dump(_clean(res), fh, indent=1)
     print_summary(res)
     make_figure({"rho": RHOS.tolist(), "mse": res["rho_grid"]["mse"],

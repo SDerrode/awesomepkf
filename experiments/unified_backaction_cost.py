@@ -36,7 +36,7 @@ from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, ncx2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import classical_vs_pairwise_exact as cv  # noqa: E402
+import classical_vs_pairwise_exact as cv
 
 HERE = Path(__file__).resolve().parent
 OUT_JSON = HERE / "unified_backaction_cost_results.json"
@@ -96,7 +96,7 @@ def main():
                  "projected": cv.project_classC_closed(At, R_T, 1, 1),
                  "textbook": cv.project_textbook_closed(At, R_T, 1, 1)[:2]}
 
-        def mse_frozen(b):
+        def mse_frozen(b, At=At):
             return cv.asym_metrics(At, R_T, A_of(0.0, b), R_T, 1)["mse"]
         fb = minimize_scalar(mse_frozen, bounds=(-0.95, 0.95), method="bounded",
                              options={"xatol": 1e-9})

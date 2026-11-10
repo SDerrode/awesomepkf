@@ -20,9 +20,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import capacity_counterexample as cc  # noqa: E402
-import classical_vs_pairwise_exact as cv  # noqa: E402
-import petetin_kl_comparison as pk  # noqa: E402
+import capacity_counterexample as cc
+import classical_vs_pairwise_exact as cv
+import petetin_kl_comparison as pk
 
 OUT_JSON = Path(__file__).resolve().parent / "estimability_petetin_results.json"
 
