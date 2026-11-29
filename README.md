@@ -1,6 +1,6 @@
 # AwesomePKF
 
-[![DOI](https://zenodo.org/badge/1220624841.svg)](https://zenodo.org/badge/latestdoi/1220624841)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23081320.svg)](https://doi.org/10.5281/zenodo.23081320)
 
 This repository contains a set of programs illustrating the **Pairwise Kalman Filter (PKF)**, a generalization of the classical Kalman Filter, extended to non-linear models. It includes several variants of non-linear filters:
 
