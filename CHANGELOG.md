@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [2.17.0] - 2026-11-29
+
+Library release: two fixes that change results (`NonLinear_UKF` with correlated
+process/observation noise; `ParamLinear` whose callables could disagree with `A` / `B`)
+and a new two-filter smoother with a backward likelihood filter in information form.
 
 ### Fixed
 - `NonLinear_UKF`: for nonlinear models, the cross-covariance `M = mQ[:dim_x, dim_x:]`
