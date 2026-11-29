@@ -336,7 +336,7 @@ class TestLinearPKSVariantEquivalence:
 
     VARIANT_EQ_TOL = 1e-9
 
-    @pytest.mark.parametrize("method", ["BF", "MBF", "MF", "VAR"])
+    @pytest.mark.parametrize("method", ["BF", "MBF", "MF", "MF-info", "2F-info", "VAR"])
     @pytest.mark.parametrize("param_fixture", ["param_x1y1", "param_x2y2"])
     def test_variant_equals_rts(self, method, param_fixture, request):
         param = request.getfixturevalue(param_fixture)
@@ -372,7 +372,7 @@ class TestLinearPKSVariantEquivalence:
                 a["PXXkp1_smooth"], b["PXXkp1_smooth"], atol=SHAPE_TOL
             )
 
-    @pytest.mark.parametrize("method", ["BF", "MBF", "MF", "VAR"])
+    @pytest.mark.parametrize("method", ["BF", "MBF", "MF", "MF-info", "VAR"])
     def test_variant_terminal_equals_filtered(self, method, param_x1y1):
         """Terminal step: smoothed == filtered for every variant."""
         pks = Linear_PKS(param_x1y1, sKey=SEED, method=method)
@@ -402,6 +402,174 @@ class TestLinearPKSVariantEquivalence:
                 var.history[n]["Mk_smooth"], M_rts, atol=self.VARIANT_EQ_TOL
             ), f"cross-covariance mismatch at step {n}"
         assert np.allclose(var.history[-1]["Mk_smooth"], 0.0)  # terminal placeholder
+
+
+class TestLinearPKSMFInformation:
+    """Two-filter smoother with the backward *likelihood* filter in information
+    form (``Linear_PKS_MF(backward="information")``, facade keys ``"MF-info"`` /
+    ``"2F-info"``): same law as RTS, no prior moments, no transition inverse."""
+
+    TOL = 1e-9
+
+    @staticmethod
+    def _max_diff(a_hist, b_hist) -> float:
+        return max(
+            max(
+                np.abs(a["Xkp1_smooth"] - b["Xkp1_smooth"]).max(),
+                np.abs(a["PXXkp1_smooth"] - b["PXXkp1_smooth"]).max(),
+            )
+            for a, b in zip(a_hist, b_hist, strict=True)
+        )
+
+    @staticmethod
+    def _custom_param(rho: float, pz0_scale: float):
+        """``model_x2_y2_AQ_pairwise`` with the spectral radius of ``A`` set to
+        ``rho`` and a prior ``Pz0 = pz0_scale * I`` (built consistently through
+        ``LinearAmQ``, so that ``param.g`` and ``param.A`` agree)."""
+        from prg.classes.param_linear import ParamLinear
+        from prg.models.linear import ModelFactoryLinear
+        from prg.models.linear._amq import LinearAmQ
+
+        base = ModelFactoryLinear.create("model_x2_y2_AQ_pairwise").get_params()
+        dx, dy = base["dim_x"], base["dim_y"]
+        A = np.asarray(base["A"], dtype=float)
+        A = A * (rho / np.abs(np.linalg.eigvals(A)).max())
+        model = LinearAmQ(
+            dx, dy, A=A, mQ=np.asarray(base["mQ"], dtype=float),
+            mz0=np.zeros((dx + dy, 1)), Pz0=pz0_scale * np.eye(dx + dy),
+            pairwiseModel=True,
+        )
+        kw = model.get_params().copy()
+        kw.pop("dim_x")
+        kw.pop("dim_y")
+        return ParamLinear(0, dx, dy, **kw)
+
+    @pytest.mark.parametrize("joseph", [False, True])
+    @pytest.mark.parametrize("param_fixture", ["param_x1y1", "param_x2y2"])
+    def test_information_backward_equals_rts(self, joseph, param_fixture, request):
+        param = request.getfixturevalue(param_fixture)
+        rts = Linear_PKS_RTS(param, sKey=SEED)
+        rts.process_N_data_smoother(N=120)
+        mf = Linear_PKS_MF(param, sKey=SEED, backward="information", joseph=joseph)
+        mf.process_N_data_smoother(N=120)
+        assert self._max_diff(rts.history, mf.history) < self.TOL
+
+    @pytest.mark.parametrize("key", ["MF-info", "2F-info"])
+    def test_facade_keys_match_explicit_class(self, key, param_x2y2):
+        explicit = Linear_PKS_MF(param_x2y2, sKey=SEED, backward="information")
+        explicit.process_N_data_smoother(N=60)
+        facade = Linear_PKS(param_x2y2, sKey=SEED, method=key)
+        facade.process_N_data_smoother(N=60)
+        assert self._max_diff(explicit.history, facade.history) < SHAPE_TOL
+
+    def test_default_backward_is_posterior(self, param_x1y1):
+        """Historical behaviour is unchanged: the default pass is the posterior one."""
+        assert Linear_PKS_MF(param_x1y1, sKey=SEED).backward == "posterior"
+        default = Linear_PKS_MF(param_x1y1, sKey=SEED)
+        default.process_N_data_smoother(N=60)
+        facade = Linear_PKS(param_x1y1, sKey=SEED, method="MF")
+        facade.process_N_data_smoother(N=60)
+        assert self._max_diff(default.history, facade.history) == 0.0
+        assert "Thetak_backward" not in default.history[0]
+
+    def test_unknown_backward_raises(self, param_x1y1):
+        from prg.utils.exceptions import FilterError
+
+        with pytest.raises(FilterError):
+            Linear_PKS_MF(param_x1y1, sKey=SEED, backward="nope")
+
+    @pytest.mark.parametrize("param_fixture", ["param_x1y1", "param_x2y2"])
+    def test_theta_is_the_future_information(self, param_fixture, request):
+        """``Theta_n`` equals ``U_n = (P^b_n)^{-1} - (P^y_n)^{-1}`` of the posterior
+        route (backward filter + prior moments), obtained here without the
+        subtraction; it is PSD and vanishes at the terminal step."""
+        from prg.classes.linear_pks import _cond_xy, _dwy_backward_filter
+
+        param = request.getfixturevalue(param_fixture)
+        mf = Linear_PKS_MF(param, sKey=SEED, backward="information")
+        mf.process_N_data_smoother(N=80)
+        bf = _dwy_backward_filter(mf, len(mf.history))
+        dx = param.dim_x
+        for n, rec in enumerate(mf.history):
+            Th = rec["Thetak_backward"]
+            assert np.allclose(Th, Th.T)
+            assert np.linalg.eigvalsh(Th).min() > -1e-10
+            _, Py = _cond_xy(bf["mz"][n], bf["Sig"][n], bf["ys"][n], dx)
+            U = np.linalg.inv(bf["Pb"][n]) - np.linalg.inv(Py)
+            assert np.allclose(Th, U, atol=1e-7 * max(1.0, np.abs(Th).max()))
+        assert np.allclose(mf.history[-1]["Thetak_backward"], 0.0)
+
+    def test_singular_theta_with_square_root_joseph(self):
+        """dim_x = 3 > dim_y = 1: Theta_n has rank 0, 1, 2 at the last steps;
+        the square-root Joseph fusion must still return the RTS estimate."""
+        from prg.models.linear import ModelFactoryLinear
+        from prg.tests.conftest import make_param_linear
+
+        param = make_param_linear(ModelFactoryLinear.create("model_x3_y1_AQ_pairwise"))
+        rts = Linear_PKS_RTS(param, sKey=SEED)
+        rts.process_N_data_smoother(N=100)
+        mf = Linear_PKS_MF(param, sKey=SEED, backward="information", joseph=True)
+        mf.process_N_data_smoother(N=100)
+        n_rec = len(mf.history)
+        ranks = [
+            int(np.linalg.matrix_rank(mf.history[i]["Thetak_backward"], tol=1e-10))
+            for i in range(n_rec - 4, n_rec)
+        ]
+        assert ranks == [3, 2, 1, 0]
+        assert self._max_diff(rts.history, mf.history) < self.TOL
+
+    def test_singular_transition_classic_embedding(self):
+        """Embedded classical model: A has zero Y-columns (never invertible).
+        The information pass inverts neither A nor the decorrelated transition."""
+        from prg.models.linear import ModelFactoryLinear
+        from prg.tests.conftest import make_param_linear
+
+        param = make_param_linear(ModelFactoryLinear.create("model_x3_y1_AQ_classic"))
+        assert np.linalg.matrix_rank(param.A) < param.A.shape[0]
+        rts = Linear_PKS_RTS(param, sKey=SEED)
+        rts.process_N_data_smoother(N=150)
+        mf = Linear_PKS_MF(param, sKey=SEED, backward="information")
+        mf.process_N_data_smoother(N=150)
+        assert self._max_diff(rts.history, mf.history) < self.TOL
+
+    def test_diffuse_prior_is_harmless(self):
+        """With a very diffuse prior (Pz0 = 1e8 I) the posterior backward pass
+        loses several digits (its prior covariances are ill-conditioned); the
+        information pass, which uses no prior moment, stays close to RTS."""
+        param = self._custom_param(rho=0.9, pz0_scale=1e8)
+        rts = Linear_PKS_RTS(param, sKey=3)
+        rts.process_N_data_smoother(N=300)
+        info = Linear_PKS_MF(param, sKey=3, backward="information")
+        info.process_N_data_smoother(N=300)
+        post = Linear_PKS_MF(param, sKey=3)
+        post.process_N_data_smoother(N=300)
+        d_info = self._max_diff(rts.history, info.history)
+        d_post = self._max_diff(rts.history, post.history)
+        assert d_info < 1e-6
+        assert d_info < 1e-2 * d_post
+
+    def test_near_unit_root_matches_rts(self):
+        param = self._custom_param(rho=0.999, pz0_scale=1.0)
+        rts = Linear_PKS_RTS(param, sKey=3)
+        res = rts.process_N_data_smoother(N=300)
+        info = Linear_PKS_MF(param, sKey=3, backward="information")
+        info.process_N_data_smoother(N=300)
+        scale = max(1.0, max(np.abs(r[5]).max() for r in res))
+        assert self._max_diff(rts.history, info.history) < 1e-10 * scale
+
+    def test_requires_positive_definite_Ryy(self, param_x1y1):
+        """R^yy singular -> explicit CovarianceError naming the block."""
+        mf = Linear_PKS_MF(param_x1y1, sKey=SEED, backward="information")
+        R = mf._BmQBT.copy()
+        dx = param_x1y1.dim_x
+        R[dx:, :] = 0.0
+        R[:, dx:] = 0.0
+        for _ in mf.process_filter(N=20):
+            pass
+        mf._BmQBT = R
+        with pytest.raises(CovarianceError) as exc:
+            mf._smoothing_pass(len(mf.history))
+        assert exc.value.matrix_name == "BmQBT_yy"
 
 
 class TestLinearPKSEdgeCases:

@@ -267,6 +267,7 @@ The six backward passes (all write `Xkp1_smooth` / `PXXkp1_smooth`; only `VAR` a
 | `"BF"` | Bryson–Frazier | adjoint smoother at the **couple** level: propagates the predicted-couple adjoint `(μ_n, N_n)` |
 | `"MBF"` | Modified Bryson–Frazier (Bierman) | adjoint smoother at the **filtered `X`** level (`dim_x`), via the adjoint pair `(λ_n, Λ_n)` |
 | `"MF"` *(alias `"2F"`)* | Mayne–Fraser (two-filter) | fuses, in **information** form, the forward posterior with a backward information filter |
+| `"MF-info"` *(alias `"2F-info"`)* | Mayne–Fraser, backward **likelihood** filter | same fusion, but the backward pass is the information filter of the *reduced* model (measurement differencing + noise decorrelation): no prior moments, no transition inverse, only `R^yy ≻ 0`; also `Linear_PKS_MF(backward="information")` |
 | `"DWY"` | Desai–Weinert–Yusypchuk | dual of RTS: a **backward** pairwise filter on the time-reversed (complementary) couple model |
 | `"VAR"` | Variational / lifted | one **block-tridiagonal** solve (quadratic program in the latent trajectory); the only variant exposing `Mk_smooth` |
 

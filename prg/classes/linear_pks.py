@@ -5,7 +5,9 @@ Linear Pairwise Kalman Smoother (PKS)
 
 Five pairwise linear smoothers share the **same** forward Pairwise Kalman
 Filter (PKF) and differ only by their *smoothing pass*: RTS, BF, MBF, MF and
-DWY (cf. Geng et al., 2023). This module provides the shared infrastructure
+DWY (cf. Geng et al., 2023). MF comes with two backward passes: the posterior
+one (default) and the backward-likelihood one in information form
+(``Linear_PKS_MF(backward="information")``, keys ``"MF-info"`` / ``"2F-info"``). This module provides the shared infrastructure
 (``_LinearPKSBase``) and the first variant (RTS, ``Linear_PKS_RTS``), plus a
 backward-compatible façade ``Linear_PKS`` selecting a variant via ``method=``.
 
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from typing import ClassVar
 
 import numpy as np
 from scipy.linalg import LinAlgError, cho_factor, cho_solve
@@ -922,6 +925,133 @@ def _mf_twofilter_pass(s: _LinearPKSBase, N_records: int) -> None:
         s.history.update_record(n, Xkp1_smooth=Xs, PXXkp1_smooth=Ps)
 
 
+def _mf_information_pass(s: _LinearPKSBase, N_records: int) -> None:
+    r"""
+    Mayne--Fraser (two-filter) pairwise smoothing pass with a backward
+    **likelihood** filter in information form, in place.
+
+    Given the observations, pairwise smoothing is classical smoothing of ``X``
+    alone for the *reduced* model (measurement differencing + noise
+    decorrelation), with ``R = B Q B^T`` the couple transition-noise covariance:
+
+    .. math::
+        X_{n+1} = \tilde A X_n + u_n + \tilde e_{n+1}, \qquad
+        \tilde y_n = y_{n+1} - A^{yy} y_n = A^{yx} X_n + w_{n+1},
+
+    with :math:`\tilde K = R^{xy}(R^{yy})^{-1}`,
+    :math:`\tilde A = A^{xx} - \tilde K A^{yx}`,
+    :math:`\tilde Q = R^{xx} - \tilde K R^{yx}`, the known input
+    :math:`u_n = A^{xy} y_n + \tilde K \tilde y_n`, and independent noises
+    :math:`\tilde e \sim N(0, \tilde Q)`, :math:`w \sim N(0, R^{yy})`.
+
+    The backward pass propagates the information pair
+    :math:`(\Theta_n, \theta_n)` of the backward likelihood
+    :math:`p(y_{n+1:N} | X_n, y_n) \propto \exp(-x^\top\Theta_n x/2 + \theta_n^\top x)`,
+    from :math:`\Theta_N = 0`, :math:`\theta_N = 0`:
+
+    .. math::
+        \Pi_n = (I + \Theta_{n+1}\tilde Q)^{-1}, \quad
+        \Theta_n = \tilde A^\top \Pi_n \Theta_{n+1} \tilde A
+                   + (A^{yx})^\top (R^{yy})^{-1} A^{yx}, \quad
+        \theta_n = \tilde A^\top \Pi_n (\theta_{n+1} - \Theta_{n+1} u_n)
+                   + (A^{yx})^\top (R^{yy})^{-1} \tilde y_n,
+
+    and fuses it with the forward filter:
+    :math:`P_{n|N} = (I + P_{n|n}\Theta_n)^{-1} P_{n|n}`,
+    :math:`x_{n|N} = x_{n|n} + P_{n|N}(\theta_n - \Theta_n x_{n|n})`.
+
+    Compared with the posterior backward pass (:func:`_mf_twofilter_pass`):
+
+    - it inverts neither ``A`` nor :math:`\tilde A`, and uses **no prior
+      moments** (no Lyapunov pre-pass): it is unaffected by an ill-conditioned
+      prior covariance (near-unit-root dynamics, diffuse prior ``Pz0``);
+    - :math:`\Theta_n` is the information of the future ``U_n`` obtained
+      without the subtraction ``(P^b_n)^{-1} - (P^y_n)^{-1}``;
+    - its only requirement is :math:`R^{yy} \succ 0`.
+
+    With ``s.joseph`` the fusion uses the square-root Joseph form: with
+    :math:`\Theta_n = C^\top C` (``C`` of full row rank ``r``) and
+    :math:`C^\top z = \theta_n`, a unit-noise Kalman update by the
+    pseudo-measurement ``z = C x + v`` — only the ``r x r`` innovation
+    covariance :math:`I + C P_{n|n} C^\top` is inverted, so the form holds when
+    :math:`\Theta_n` is singular (uninformative future directions).
+
+    Writes ``Xkp1_smooth``, ``PXXkp1_smooth`` and ``Thetak_backward`` (the
+    backward information matrix :math:`\Theta_n`) to each record.
+
+    Raises
+    ------
+    CovarianceError
+        If :math:`R^{yy}` is not Cholesky-factorisable (``matrix_name =
+        "BmQBT_yy"``), or a smoothed covariance is not PSD (carries ``step`` /
+        ``matrix_name``).
+    """
+    dx, dy = s.dim_x, s.dim_y
+    A, R = s._A, s._BmQBT
+    Axx, Axy, Ayx, Ayy = A[:dx, :dx], A[:dx, dx:], A[dx:, :dx], A[dx:, dx:]
+    Rxx, Rxy, Ryy = R[:dx, :dx], R[:dx, dx:], R[dx:, dx:]
+    eye = s.eye_dim_x
+
+    try:
+        c, low = cho_factor(0.5 * (Ryy + Ryy.T))
+    except (LinAlgError, ValueError) as e:
+        raise CovarianceError(
+            "The Y-block of B Q B^T is not positive definite: the information "
+            "two-filter pass (reduced model) requires R^yy > 0.",
+            matrix_name="BmQBT_yy",
+        ) from e
+
+    Kt = cho_solve((c, low), Rxy.T).T              # R^xy (R^yy)^-1        (dx, dy)
+    At = Axx - Kt @ Ayx                            # decorrelated transition
+    Qt = Rxx - Kt @ Rxy.T                          # decorrelated state noise
+    Qt = 0.5 * (Qt + Qt.T)
+    HtRi = cho_solve((c, low), Ayx).T              # (A^yx)^T (R^yy)^-1    (dx, dy)
+    J_meas = HtRi @ Ayx
+    J_meas = 0.5 * (J_meas + J_meas.T)
+
+    ys = [
+        np.asarray(s.history[n]["ykp1"], dtype=float).reshape(dy, 1)
+        for n in range(N_records)
+    ]
+
+    Th = np.zeros((dx, dx))
+    th = np.zeros((dx, 1))
+    for n in range(N_records - 1, -1, -1):
+        rec = s.history[n]
+        if n < N_records - 1:
+            y_til = ys[n + 1] - Ayy @ ys[n]        # lagged (differenced) measurement
+            u_n = Axy @ ys[n] + Kt @ y_til         # known input (carries the back-action)
+            # Pi [Theta, theta - Theta u] with Pi = (I + Theta Qt)^-1 — always invertible
+            sol = np.linalg.solve(eye + Th @ Qt, np.hstack([Th, th - Th @ u_n]))
+            Th = At.T @ sol[:, :dx] @ At + J_meas
+            Th = 0.5 * (Th + Th.T)
+            th = At.T @ sol[:, dx:] + HtRi @ y_til
+
+        Xf, Pf = rec["Xkp1_update"], rec["PXXkp1_update"]
+        if s.joseph:
+            # Square-root Joseph: Theta = C^T C, pseudo-measurement z = C x + v
+            lam, V = np.linalg.eigh(Th)
+            keep = lam > max(lam.max(), 1.0) * dx * np.finfo(float).eps
+            if keep.any():
+                C = (V[:, keep] * np.sqrt(lam[keep])).T        # (r, dx), full row rank
+                z = (V[:, keep] / np.sqrt(lam[keep])).T @ th   # C^T z = theta (theta in Im Theta)
+                Gam = np.eye(C.shape[0]) + C @ Pf @ C.T
+                L = np.linalg.solve(Gam, C @ Pf).T             # Pf C^T Gam^-1
+                ILC = eye - L @ C
+                Xs = Xf + L @ (z - C @ Xf)
+                Ps = ILC @ Pf @ ILC.T + L @ L.T
+            else:                                              # no information from the future
+                Xs, Ps = Xf.copy(), Pf.copy()
+        else:
+            Ps = np.linalg.solve(eye + Pf @ Th, Pf)
+            Xs = Xf + Ps @ (th - Th @ Xf)
+        Ps = 0.5 * (Ps + Ps.T)
+        s._check_covariance(Ps, rec["k"], name="PXXkp1_smooth")
+        s.history.update_record(
+            n, Xkp1_smooth=Xs, PXXkp1_smooth=Ps, Thetak_backward=Th.copy()
+        )
+
+
 def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
     r"""
     Variational (lifted) pairwise smoothing pass: one block-tridiagonal solve.
@@ -1058,6 +1188,8 @@ _SMOOTHING_PASSES = {
     "MBF": _mbf_backward_pass,
     "MF": _mf_twofilter_pass,
     "2F": _mf_twofilter_pass,   # alias: "two-filter" (paper name); "MF" kept for back-compat
+    "MF-info": _mf_information_pass,   # backward likelihood filter, information form
+    "2F-info": _mf_information_pass,   # alias
     "DWY": _dwy_pass,
     "VAR": _lifted_pass,
 }
@@ -1102,13 +1234,57 @@ class Linear_PKS_MF(_LinearPKSBase):
     filters fused in information form). Also selectable via ``method='2F'`` on the
     :class:`Linear_PKS` facade -- ``'2F'`` ("two-filter") is the name used in the
     companion paper, ``'MF'`` (Mayne--Fraser) is kept for backward compatibility.
-    The backward pass is the *posterior* (Bayesian) time-reversal of the couple
-    chain, so it generalises the classical Mayne--Fraser likelihood two-filter
-    while returning the same smoothed estimate. Equivalent to RTS on the
-    linear-Gaussian model. See :func:`_mf_twofilter_pass`."""
+    Equivalent to RTS on the linear-Gaussian model.
+
+    Two backward passes are available (same smoothed estimate):
+
+    - ``backward="posterior"`` (default, historical behaviour; facade keys
+      ``'MF'`` / ``'2F'``): the *posterior* (Bayesian) time-reversal of the couple
+      chain, shared with DWY; it needs the prior moments (Lyapunov pre-pass).
+      See :func:`_mf_twofilter_pass`.
+    - ``backward="information"`` (facade keys ``'MF-info'`` / ``'2F-info'``): the
+      backward *likelihood* filter of the reduced model, in information form --
+      the pairwise counterpart of the classical Mayne--Fraser backward filter. It
+      inverts neither ``A`` nor the decorrelated transition, uses no prior
+      moments, and only requires ``R^yy > 0``; with ``joseph=True`` the fusion
+      uses the square-root Joseph form. See :func:`_mf_information_pass`.
+
+    Parameters
+    ----------
+    param, sKey, verbose, joseph
+        See :class:`_LinearPKSBase`.
+    backward : {"posterior", "information"}, optional
+        Backward pass (default ``"posterior"``).
+
+    Raises
+    ------
+    FilterError
+        If ``backward`` is not one of the two supported values.
+    """
+
+    _BACKWARD_PASSES: ClassVar[dict] = {
+        "posterior": _mf_twofilter_pass,
+        "information": _mf_information_pass,
+    }
+
+    def __init__(
+        self,
+        param: ParamLinear | ParamNonLinear,
+        sKey: int | None = None,
+        verbose: int = 0,
+        joseph: bool = False,
+        backward: str = "posterior",
+    ) -> None:
+        super().__init__(param, sKey, verbose, joseph)
+        if backward not in self._BACKWARD_PASSES:
+            raise FilterError(
+                f"Unknown MF backward pass {backward!r}; "
+                f"available: {sorted(self._BACKWARD_PASSES)}."
+            )
+        self.backward: str = backward
 
     def _smoothing_pass(self, N_records: int) -> None:
-        _mf_twofilter_pass(self, N_records)
+        self._BACKWARD_PASSES[self.backward](self, N_records)
 
 
 class Linear_PKS_DWY(_LinearPKSBase):
@@ -1139,11 +1315,14 @@ class Linear_PKS(_LinearPKSBase):
 
     Backward-compatible: ``Linear_PKS(param, sKey=..., joseph=...)`` keeps the
     historical RTS behaviour (``method="RTS"`` is the default). Other variants
-    (``"BF"``, ``"MBF"``, ``"MF"``/``"2F"``, ``"DWY"``, ``"VAR"``) are registered
+    (``"BF"``, ``"MBF"``, ``"MF"``/``"2F"``, ``"MF-info"``/``"2F-info"``, ``"DWY"``,
+    ``"VAR"``) are registered
     as they are implemented; on the linear-Gaussian model they all produce the same
     smoothed estimate (Geng et al., 2023) and differ only by mechanics. ``"MF"`` and
     ``"2F"`` select the same two-filter smoother (``"2F"`` is the name used in the
-    companion paper; ``"MF"`` is kept for backward compatibility).
+    companion paper; ``"MF"`` is kept for backward compatibility); ``"MF-info"`` /
+    ``"2F-info"`` select its backward-likelihood (information) variant, which needs
+    no prior moments (see :class:`Linear_PKS_MF`).
 
     Parameters
     ----------

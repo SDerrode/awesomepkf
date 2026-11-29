@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then not the exact smoother (use `NonLinear_UPKS` / `NonLinear_EPKS`).
 
 ### Added
+- `Linear_PKS_MF(backward="information")` (facade keys `"MF-info"` / `"2F-info"`): the
+  two-filter smoother with a backward *likelihood* filter in information form — the
+  pairwise counterpart of the classical Mayne–Fraser backward filter. It runs on the
+  reduced model (measurement differencing `ỹ_n = y_{n+1} − A^yy y_n`, decorrelated
+  transition `Ã = A^xx − R^xy (R^yy)⁻¹ A^yx`), inverts neither `A` nor `Ã`, uses no
+  prior moments (no Lyapunov pre-pass) and only requires `R^yy ≻ 0`. Each record gets
+  `Thetak_backward`, the information of the future `Θ_n`. With `joseph=True` the fusion
+  uses the square-root Joseph form, valid when `Θ_n` is singular. The default
+  (`backward="posterior"`, keys `"MF"` / `"2F"`) is unchanged. Same estimate as RTS to
+  machine precision; with a diffuse prior (`Pz0 = 1e8·I`) it stays within 1e-9 of the
+  batch solution where the posterior pass drifts to 4e-4.
+- Tests `TestLinearPKSMFInformation` in `prg/tests/test_linear_pks.py`.
 - Tests `TestCorrelatedNoise` in `prg/tests/test_nonlinear_uks.py`.
 
 ---
