@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default "classic" nonlinear models (noise correlation 0.54–0.61) the UKF now matches
   the UPKF (e.g. `Cubique_classic`: filter NEES 0.52 → 0.99, MSE −7 %).
 
+- `ParamLinear`: the callables `g`, `f`, `h` and `jacobiens_g` are now evaluated from the
+  object's own `A` and `B` instead of being the bound methods of the *model* object
+  (which keeps its own matrices). They could silently disagree with `param.A` /
+  `param.B` — when `A` in the constructor kwargs was not the model's, or after the
+  `A` / `B` setters — and `Linear_PKF` then predicted the mean with one matrix and the
+  covariance with another (RTS and DWY differing by O(1)). The `g` / `f` / `h` /
+  `jacobiens_g` kwargs are still accepted but no longer used. `Linear_PKF` also takes
+  the predicted mean from the same snapshot of `A` as the predicted covariance.
+  Results are unchanged whenever the callables and the matrices agreed.
+
 ### Changed
 - `NonLinear_UKS` logs a warning at construction when the noises are correlated: the
   forward pass is corrected, but the classical RTS backward recursion in X alone is
@@ -38,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   batch solution where the posterior pass drifts to 4e-4.
 - Tests `TestLinearPKSMFInformation` in `prg/tests/test_linear_pks.py`.
 - Tests `TestCorrelatedNoise` in `prg/tests/test_nonlinear_uks.py`.
+- Tests `TestParamLinearSingleSourceOfTruth` in `prg/tests/test_linear_pkf.py`.
 
 ---
 

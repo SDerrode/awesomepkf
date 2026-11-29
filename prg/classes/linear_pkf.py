@@ -196,9 +196,10 @@ class Linear_PKF(PKF):
         while N is None or step.k < N:
 
             # Prediction step on the joint posterior
-            Zkp1_predict: np.ndarray = self.param.g(
-                z_joint, self.zeros_dim_xy_1, self.dt
-            )
+            # Mean and covariance use the SAME snapshot of A (taken at
+            # construction), so they cannot disagree if param.A is changed
+            # after the filter has been created.
+            Zkp1_predict: np.ndarray = self._A @ z_joint
             Pkp1_predict: np.ndarray = self._A @ P_joint @ self._AT + self._BmQBT
 
             # Validate predicted covariance — raises CovarianceError if invalid

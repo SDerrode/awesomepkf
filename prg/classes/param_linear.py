@@ -22,6 +22,21 @@ class ParamLinear:
         verbose: logging level
         dim_x, dim_y, dim_xy: state and observation dimensions
         kwargs: models parameters
+
+    Single source of truth
+    ----------------------
+    For a linear model the matrices ``A`` and ``B`` held by this object define
+    the dynamics. The callables :meth:`g`, :attr:`f`, :attr:`h` and
+    :meth:`jacobiens_g` are **evaluated from the current** ``A`` **and** ``B``
+    (``g(z, w) = A z + B w``), so they can never disagree with the matrices --
+    neither when ``A`` / ``B`` in ``kwargs`` differ from those of the model the
+    other entries came from, nor after a call to the ``A`` / ``B`` setters.
+    The ``g``, ``f``, ``h`` and ``jacobiens_g`` entries of ``kwargs`` are
+    accepted for interface compatibility (they are part of the model's
+    ``get_params()``) but are not used.
+
+    Filters snapshot ``A``, ``B`` and ``mQ`` when they are constructed: change
+    the parameters *before* creating a filter or smoother.
     """
 
     def __init__(self, verbose: int, dim_x: int, dim_y: int, **kwargs) -> None:
@@ -107,9 +122,12 @@ class ParamLinear:
         # Common parameters
         self.augmented = kwargs["augmented"]
         self.pairwiseModel = kwargs["pairwiseModel"]
-        self.g = kwargs["g"]
-        self.f = kwargs["f"]
-        self.h = kwargs["h"]
+        # g / f / h / jacobiens_g are NOT taken from kwargs: they are evaluated
+        # from this object's own A and B (see the class docstring), so that the
+        # matrices are the single source of truth. f and h keep the attribute
+        # names used by the UKF.
+        self.f = self._fx
+        self.h = self._hx
 
         # UPKF-specific parameters
         self.alpha = kwargs["alpha"]
@@ -117,11 +135,53 @@ class ParamLinear:
         self.kappa = kwargs["kappa"]
         self.lambda_ = kwargs["lambda_"]
 
-        # EPKF-specific parameters
-        self.jacobiens_g = kwargs["jacobiens_g"]
-
         if __debug__:
             self._check_consistency()
+
+    # ------------------------------------------------------------------
+    # Dynamics evaluated from the current (A, B) -- single source of truth
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _affine(M: np.ndarray, N: np.ndarray, v: np.ndarray, w: np.ndarray) -> np.ndarray:
+        """``M v + N w`` for column vectors ``(d, 1)`` or batches ``(n, d, 1)``."""
+        if v.ndim == 2:
+            return M @ v + N @ w
+        return np.einsum("ij,njk->nik", M, v) + np.einsum("ij,njk->nik", N, w)
+
+    def g(self, z: np.ndarray, noise_z: np.ndarray, dt: Any = None) -> np.ndarray:
+        """Couple transition ``g(z, w) = A z + B w`` with the current ``A``, ``B``.
+
+        ``z``, ``noise_z``: ``(dim_xy, 1)`` or ``(n, dim_xy, 1)``.
+        """
+        try:
+            return self._affine(self._A, self._B, z, noise_z)
+        except ValueError as e:
+            raise NumericalError(f"ParamLinear.g: matrix multiplication error: {e}") from e
+
+    def _fx(self, x: np.ndarray, noise_x: np.ndarray, dt: Any = None) -> np.ndarray:
+        """``f(x, w_x) = A_xx x + B_xx w_x`` with the current ``A``, ``B``."""
+        dx = self.dim_x
+        try:
+            return self._affine(self._A[:dx, :dx], self._B[:dx, :dx], x, noise_x)
+        except ValueError as e:
+            raise NumericalError(f"ParamLinear.f: matrix multiplication error: {e}") from e
+
+    def _hx(self, x: np.ndarray, noise_y: np.ndarray, dt: Any = None) -> np.ndarray:
+        """``h(x, w_y) = A_yx x + B_yy w_y`` with the current ``A``, ``B``."""
+        dx = self.dim_x
+        try:
+            return self._affine(self._A[dx:, :dx], self._B[dx:, dx:], x, noise_y)
+        except ValueError as e:
+            raise NumericalError(f"ParamLinear.h: matrix multiplication error: {e}") from e
+
+    def jacobiens_g(
+        self, z: np.ndarray, noise_z: np.ndarray, dt: Any = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Jacobians of ``g``: the current ``(A, B)`` (tiled for a batch)."""
+        if z.ndim == 2:
+            return self._A, self._B
+        n = z.shape[0]
+        return np.tile(self._A, (n, 1, 1)), np.tile(self._B, (n, 1, 1))
 
     # ------------------------------------------------------------------
     def __repr__(self) -> str:
