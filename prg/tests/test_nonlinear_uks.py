@@ -332,3 +332,78 @@ class TestNonLinearUKSRegression:
         assert ratio < 0.97, (
             f"Expected UKS / UKF MSE ratio < 0.97 on Sinus_classic, got {ratio:.3f}"
         )
+
+
+class TestCorrelatedNoise:
+    """Process/observation noises correlated at the same instant
+    (non-zero off-diagonal block of ``mQ``): the forward UKF must account
+    for ``M = Cov(w, e)``, and the UKS must warn that its backward
+    recursion in X alone is no longer the exact smoother."""
+
+    MODEL = "model_x1_y1_Cubique_classic"
+
+    @staticmethod
+    def _param(independent: bool):
+        from prg.models.nonlinear import ModelFactoryNonLinear
+        from prg.tests.conftest import make_param_nonlinear
+
+        param = make_param_nonlinear(ModelFactoryNonLinear.create(TestCorrelatedNoise.MODEL))
+        if independent:
+            Q = np.array(param.mQ, dtype=float)
+            dx = param.dim_x
+            Q[:dx, dx:] = 0.0
+            Q[dx:, :dx] = 0.0
+            param.mQ = Q
+        return param
+
+    def test_cross_covariance_is_extracted(self):
+        param = self._param(independent=False)
+        dx = param.dim_x
+        uks = NonLinear_UKS(param, sigmaSet=SIGMA_SET, sKey=SEED)
+        assert uks._M is not None
+        assert np.allclose(uks._M, np.asarray(param.mQ)[:dx, dx:])
+        assert np.abs(uks._M).max() > 0.0
+
+    def test_independent_noise_keeps_standard_path(self):
+        uks = NonLinear_UKS(self._param(independent=True), sigmaSet=SIGMA_SET, sKey=SEED)
+        assert uks._M is None
+
+    def test_filter_matches_pairwise_filter_on_correlated_model(self):
+        """The corrected UKF must be as accurate and as well calibrated as the
+        UPKF, which handles the correlation through the pairwise embedding.
+        (With M ignored, the filter MSE is ~7 % higher and its NEES ~0.5.)"""
+        from prg.classes.nonlinear_upks import NonLinear_UPKS
+
+        param = self._param(independent=False)
+        mse = {"ukf": [], "upkf": []}
+        nees = []
+        for sd in range(10):
+            uks = NonLinear_UKS(param, sigmaSet=SIGMA_SET, sKey=sd)
+            res = uks.process_N_data_smoother(N=N_REG)
+            xt = np.array([r[1].flatten() for r in res])
+            xf = np.array([r[4].flatten() for r in res])
+            Pf = np.array([rec["PXXkp1_update"] for rec in uks.history])
+            err = xf - xt
+            mse["ukf"].append((err**2).mean())
+            nees.append(np.mean([e @ np.linalg.solve(P, e) for e, P in zip(err, Pf, strict=True)]))
+
+            upks = NonLinear_UPKS(param, sigmaSet=SIGMA_SET, sKey=sd)
+            res2 = upks.process_N_data_smoother(N=N_REG)
+            xt2 = np.array([r[1].flatten() for r in res2])
+            xf2 = np.array([r[4].flatten() for r in res2])
+            assert np.allclose(xt, xt2)  # same trajectories
+            mse["upkf"].append(((xf2 - xt2) ** 2).mean())
+
+        ratio = np.mean(mse["ukf"]) / np.mean(mse["upkf"])
+        assert 0.97 < ratio < 1.03, f"UKF / UPKF filter MSE ratio = {ratio:.3f}"
+        assert 0.8 < np.mean(nees) < 1.2, f"UKF filter NEES = {np.mean(nees):.2f} (target 1)"
+
+    def test_uks_warns_when_noises_are_correlated(self, caplog):
+        with caplog.at_level(logging.WARNING, logger="prg.classes.nonlinear_uks"):
+            NonLinear_UKS(self._param(independent=False), sigmaSet=SIGMA_SET, sKey=SEED)
+        assert any("correlated" in r.getMessage() for r in caplog.records)
+
+    def test_uks_silent_when_noises_are_independent(self, caplog):
+        with caplog.at_level(logging.WARNING, logger="prg.classes.nonlinear_uks"):
+            NonLinear_UKS(self._param(independent=True), sigmaSet=SIGMA_SET, sKey=SEED)
+        assert not any("correlated" in r.getMessage() for r in caplog.records)

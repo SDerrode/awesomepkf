@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- `NonLinear_UKF`: for nonlinear models, the cross-covariance `M = mQ[:dim_x, dim_x:]`
+  between the process noise and the observation noise (same instant) was ignored in
+  the update step, although the simulator applies it. The update now adds `M` to
+  `P_xy` and `H·M + (H·M)ᵀ` to `P_yy`, with `H` the statistical linearisation of `h`
+  around the predicted law (`H = P_xyᵀ P_xx_pred⁻¹`; exact when `h` is linear). Models
+  with independent noises (`M = 0`) follow exactly the previous code path. On the
+  default "classic" nonlinear models (noise correlation 0.54–0.61) the UKF now matches
+  the UPKF (e.g. `Cubique_classic`: filter NEES 0.52 → 0.99, MSE −7 %).
+
+### Changed
+- `NonLinear_UKS` logs a warning at construction when the noises are correlated: the
+  forward pass is corrected, but the classical RTS backward recursion in X alone is
+  then not the exact smoother (use `NonLinear_UPKS` / `NonLinear_EPKS`).
+
+### Added
+- Tests `TestCorrelatedNoise` in `prg/tests/test_nonlinear_uks.py`.
+
+---
+
 ## [2.16.7] - 2026-10-15
 
 Scripts of the back-action paper only (no change to the library code).

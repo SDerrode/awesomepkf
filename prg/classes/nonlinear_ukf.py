@@ -10,6 +10,9 @@ Differences compared to the UPKF:
       * ``sigma_pred_set``  (dim = dim_x) for the prediction step,
       * ``sigma_upd_set``   (dim = dim_x) for the update step.
   - Q and R are injected in an **additive** fashion (non-augmented UKF).
+  - Process and observation noises may be correlated at the same instant
+    (``M = Cov(w_{n+1}, e_{n+1})``, off-diagonal block of ``mQ``): the update
+    step then corrects ``P_xy`` and ``P_yy`` (see ``process_filter``).
   - ``_fx`` and ``_hx`` encapsulate the state equation and the
     observation equation respectively; both are vectorised over
     the sigma-point axis (batch axis 0).
@@ -118,8 +121,10 @@ class NonLinear_UKF(PKF):
         #   R   = B_yy @ mQ_yy @ B_yy^T   (pure obs-noise variance, no H·Q·H^T term)
         #   M   = B_xx @ mQ_xy @ B_yy^T   (process/obs cross-covariance)
         #
-        # For nonlinear models B = I implicitly, so mQ is the effective covariance
-        # and noise channels are independent (M = 0).
+        # For nonlinear models B = I implicitly, so mQ is the effective covariance:
+        #   Q_x = mQ_xx,  R = mQ_yy,  M = mQ_xy  (process/obs cross-covariance).
+        # M is kept only when it is non-zero, so models with independent noise
+        # channels follow exactly the standard (uncorrelated) UKF path.
         if hasattr(self.param, "B"):
             _B   = self.param.B
             _mQ  = self.param.mQ
@@ -134,7 +139,8 @@ class NonLinear_UKF(PKF):
             _mQ = self.param.mQ
             self._Q_x = _mQ[: self.dim_x, : self.dim_x]
             self._R   = _mQ[self.dim_x :, self.dim_x :]
-            self._M   = None
+            _M_nl = _mQ[: self.dim_x, self.dim_x :]
+            self._M = _M_nl.copy() if np.any(_M_nl != 0.0) else None
 
         # For linear models with pairwise A matrix, _hx gives h(x) = A_yx @ x
         # where A_yx = H_true @ F (classic) or H_true @ A_aug (augmented).
@@ -297,13 +303,32 @@ class NonLinear_UKF(PKF):
                 "i,ijk,ilk->jl", self.sigma_upd_set.Wc, diffs_x, diffs_h
             )  # (dim_x, dim_y)
 
-            # Correction for correlated process/observation noise (linear models).
-            # The unscented cross-covariance P_xy misses M = Cov(w, e) and P_yy
-            # misses H·M + M^T·H^T (see derivation in __init__).
-            if self._M is not None and self._H_obs is not None:
-                P_xy += self._M
-                _HM   = self._H_obs @ self._M   # (dim_y, dim_y)
-                P_yy += _HM + _HM.T
+            # Correction for correlated process/observation noise.
+            # With x' = f(x) + w, y' = h(x') + e and M = Cov(w, e), the
+            # unscented moments above treat e as independent of x':
+            #   Cov(x', y') misses  Cov(x', e) = M            (exact),
+            #   Cov(y')     misses  Cov(h(x'), e) + its transpose.
+            # Linear models: Cov(h(x'), e) = H·M with the true H (exact).
+            # Nonlinear models: statistical linearisation of h around the
+            # predicted law, H ≈ Cov(h(x'), x') · P_xx_pred^{-1}, computed from
+            # the unscented P_xy BEFORE M is added (exact when h is linear).
+            if self._M is not None:
+                if self._H_obs is not None:
+                    _H_eff = self._H_obs
+                else:
+                    try:
+                        _H_eff = np.linalg.solve(P_xx_pred, P_xy).T   # (dim_y, dim_x)
+                    except np.linalg.LinAlgError as e:
+                        raise InvertibilityError(
+                            f"Step {step.k}: P_xx_pred is singular — cannot "
+                            "linearise h for the correlated-noise correction.",
+                            matrix_name="P_xx_pred",
+                            step=step.k,
+                        ) from e
+                P_xy = P_xy + self._M
+                _HM = _H_eff @ self._M   # (dim_y, dim_y)
+                P_yy = P_yy + _HM + _HM.T
+                P_yy = 0.5 * (P_yy + P_yy.T)
 
             # ================================================================
             # Assembly of the augmented block expected by _nextUpdating:

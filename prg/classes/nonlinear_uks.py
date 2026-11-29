@@ -8,6 +8,11 @@ the classical UKS operates on the X-only Markov chain: the model is
 ``x_{n+1} = f(x_n) + w_n``, ``y_n = h(x_n) + e_n`` with independent
 process and observation noises. The smoothing gain is therefore a
 ``(dim_x, dim_x)`` matrix (not ``(dim_x, dim_x + dim_y)``).
+
+If the two noises are correlated (non-zero off-diagonal block of ``mQ``),
+the forward UKF accounts for it but the backward recursion in X alone is
+no longer the exact smoother: a warning is logged at construction, and a
+pairwise smoother (``NonLinear_UPKS`` / ``NonLinear_EPKS``) should be used.
 """
 
 from __future__ import annotations
@@ -107,6 +112,19 @@ class NonLinear_UKS(NonLinear_UKF):
     ) -> None:
         super().__init__(param, sigmaSet, sKey, verbose)
         self.joseph: bool = joseph
+
+        # The RTS recursion in X alone assumes Y_{n+1} independent of X_n given
+        # X_{n+1}. With correlated process/observation noise (M != 0) this fails:
+        # given X_{n+1}, Y_{n+1} still depends on X_n through w = X_{n+1} - f(X_n).
+        # The forward UKF is corrected for M, but the backward pass below is then
+        # only an approximation of the smoother.
+        if self._M is not None:
+            logger.warning(
+                "NonLinear_UKS: process and observation noises are correlated "
+                "(non-zero off-diagonal block of mQ). The classical RTS backward "
+                "recursion in X alone is not the exact smoother for this model; "
+                "use a pairwise smoother (NonLinear_UPKS / NonLinear_EPKS) instead."
+            )
 
     # ------------------------------------------------------------------
     # Helper: sigma-point propagation through f at step n
