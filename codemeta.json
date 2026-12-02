@@ -1,0 +1,67 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "name": "awesomepkf",
+  "description": "Python library for pairwise Kalman filtering and smoothing on Gaussian pairwise Markov models: linear pairwise Kalman filter (PKF), nonlinear extensions (EPKF, UPKF, pairwise particle filter), linear smoothers, EM learning and back-action tests.",
+  "version": "2.17.0",
+  "softwareVersion": "2.17.0",
+  "dateCreated": "2025-10-31",
+  "dateModified": "2026-11-29",
+  "datePublished": "2026-11-29",
+  "license": "https://spdx.org/licenses/AGPL-3.0-only",
+  "codeRepository": "https://github.com/SDerrode/awesomepkf",
+  "issueTracker": "https://github.com/SDerrode/awesomepkf/issues",
+  "identifier": "https://doi.org/10.5281/zenodo.23081320",
+  "programmingLanguage": "Python",
+  "runtimePlatform": "Python >= 3.10",
+  "operatingSystem": [
+    "Linux",
+    "macOS",
+    "Windows"
+  ],
+  "developmentStatus": "active",
+  "softwareRequirements": [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "pandas>=2.0",
+    "rich>=13.0",
+    "chardet>=5.0",
+    "sympy>=1.12",
+    "tomli>=2.0;python_version<'3.11'"
+  ],
+  "keywords": [
+    "Kalman filter",
+    "pairwise Markov model",
+    "Kalman smoother",
+    "nonlinear filtering",
+    "unscented Kalman filter",
+    "expectation-maximization",
+    "time series",
+    "signal processing"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "@id": "https://orcid.org/0000-0002-2865-2057",
+      "givenName": "Stéphane",
+      "familyName": "Derrode",
+      "email": "stephane.derrode@ec-lyon.fr",
+      "affiliation": {
+        "@type": "Organization",
+        "name": "École Centrale de Lyon, LIRIS (CNRS UMR 5205)"
+      }
+    }
+  ],
+  "maintainer": {
+    "@type": "Person",
+    "@id": "https://orcid.org/0000-0002-2865-2057",
+    "givenName": "Stéphane",
+    "familyName": "Derrode"
+  },
+  "referencePublication": {
+    "@type": "ScholarlyArticle",
+    "name": "Nonlinear extensions of the Gaussian pairwise Kalman filter",
+    "@id": "https://hal.science/hal-05645741"
+  }
+}
