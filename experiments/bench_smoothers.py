@@ -1,7 +1,7 @@
 """Timing/memory benchmark of the six pairwise smoothers behind Linear_PKS(method=...):
 confirms the O(N) cost the paper announces but never quantifies, and reports wall-clock +
 peak memory. Drives the ACTUAL library on the shipped x1y1 pairwise model. Needs
-AWESOMEPKF_ROOT (or run from a tree where prg is importable). Output: figures/bench_smoothers.pdf"""
+AWESOMEPKF_ROOT (or run from a tree where awesomepkf is importable). Output: figures/bench_smoothers.pdf"""
 import time
 import tracemalloc
 from pathlib import Path
@@ -16,10 +16,10 @@ mpl.rcParams.update({
     "ytick.labelsize": 7, "legend.fontsize": 6.8, "lines.linewidth": 1.3, "lines.markersize": 3.5})
 import matplotlib.pyplot as plt
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.linear_pks import Linear_PKS
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear import ModelFactoryLinear
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.linear_pks import Linear_PKS
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear import ModelFactoryLinear
 
 OUT = str(Path(__file__).resolve().parents[1] / "figures"); Path(OUT).mkdir(parents=True, exist_ok=True)
 PD_MQ = np.array([[0.10, 0.02], [0.02, 0.08]])

@@ -4,7 +4,7 @@ Use this checklist before pushing refactors in numerically sensitive modules.
 
 ## Scope and Risk
 
-- [ ] Confirm touched modules (`prg/classes`, `prg/models`, `prg/utils`) and impacted tests.
+- [ ] Confirm touched modules (`awesomepkf/classes`, `awesomepkf/models`, `awesomepkf/utils`) and impacted tests.
 - [ ] Mark numerical-risk changes explicitly (covariance, inversion, Cholesky, sigma-points, particle weights).
 - [ ] Keep changes atomic and API-compatible unless a behavior change is intended.
 

@@ -20,17 +20,17 @@ docs/
 .claude/
 
 # Personal dev test scripts and programs (not versioned)
-/prg/testsDev/
+/awesomepkf/testsDev/
 
 # Paper scripts — duplicates / exploratory (not versioned)
-/prg/run_paper_section5_sv.py
-/prg/run_sv_test.py
+/awesomepkf/run_paper_section5_sv.py
+/awesomepkf/run_sv_test.py
 
 # GUI work-in-progress (not versioned for now). Two patterns:
-#   /prg/gui/   ignores the directory contents (canonical location).
-#   /prg/gui    ignores symlinks to it (worktrees that link to the canonical copy).
-/prg/gui/
-/prg/gui
+#   /awesomepkf/gui/   ignores the directory contents (canonical location).
+#   /awesomepkf/gui    ignores symlinks to it (worktrees that link to the canonical copy).
+/awesomepkf/gui/
+/awesomepkf/gui
 
 # VSCodium / VSCode
 AwesomePKF.code-workspace

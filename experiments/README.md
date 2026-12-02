@@ -20,9 +20,9 @@ python -m venv .venv && source .venv/bin/activate    # or use the shipped .venv
 pip install -e .                                     # installs awesomepkf + deps
 ```
 
-Run everything **from the repository root** (so `prg` is importable). The
+Run everything **from the repository root** (so `awesomepkf` is importable). The
 `classical_vs_couple*`, `em_identification`, `lrt_vector`, `bench_smoothers` and
-`discriminating_models` scripts import `prg`; `em_realdata` locates the datasets under
+`discriminating_models` scripts import `awesomepkf`; `em_realdata` locates the datasets under
 `data/` (override the root with the `AWESOMEPKF_ROOT` environment variable); `em_lrt.py`
 is fully self-contained.
 
@@ -50,7 +50,7 @@ for precision.
 | `missing_obs_ablation.py` | CHANGELOG numbers (missing-observation ablation: exact marginalisation vs the classical blkdiag recipe) | `python experiments/missing_obs_ablation.py` | ~3 min (600 runs: 200 couples × 3 gap rates, N=400) |
 
 The "one estimate" check (Table III — all six smoothers agree to round-off) is reproduced
-by `python -m prg.run_dwy_equivalence` (defaults `--N 500 --seeds 20`), with a shorter-horizon
+by `python -m awesomepkf.run_dwy_equivalence` (defaults `--N 500 --seeds 20`), with a shorter-horizon
 walkthrough in `notebooks/tutorial_09_linear_smoothers.ipynb`; the learning/testing story of Figs. 5-6
 is walked through in `notebooks/tutorial_10_learning_and_testing.ipynb`.
 
@@ -148,7 +148,7 @@ These generated files are git-ignored; only the scripts are versioned.
 ## Library entry points
 
 The partial-EM learning and the back-action test are also packaged as a reusable
-API — see `prg.learning.em_partial_dynamics` (`estimate_dynamics_em`,
-`back_action_lrt`) and, for the noise block, `prg.learning.em_partial_noise`. The
+API — see `awesomepkf.learning.em_partial_dynamics` (`estimate_dynamics_em`,
+`back_action_lrt`) and, for the noise block, `awesomepkf.learning.em_partial_noise`. The
 scripts above are frozen paper-reproduction drivers that implement the same partial
 EM directly.

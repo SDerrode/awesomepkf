@@ -8,7 +8,7 @@
   "dateCreated": "2025-10-31",
   "dateModified": "2026-11-29",
   "datePublished": "2026-11-29",
-  "license": "https://spdx.org/licenses/AGPL-3.0-only",
+  "license": "https://spdx.org/licenses/AGPL-3.0-or-later",
   "codeRepository": "https://github.com/SDerrode/awesomepkf",
   "issueTracker": "https://github.com/SDerrode/awesomepkf/issues",
   "identifier": "https://doi.org/10.5281/zenodo.23081320",

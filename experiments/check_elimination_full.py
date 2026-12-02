@@ -429,9 +429,9 @@ def analyse(case: dict, bk) -> tuple[dict, dict]:
 # Library (awesomepkf) checks on time-invariant cases
 # ======================================================================
 def load_library():
-    from prg.classes import linear_pks as LP
-    from prg.classes.param_linear import ParamLinear
-    from prg.models.linear._amq import LinearAmQ
+    from awesomepkf.classes import linear_pks as LP
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.models.linear._amq import LinearAmQ
     src, start = inspect.getsourcelines(LP._mbf_backward_pass)
     hits = [start + i for i, line in enumerate(src) if "Xf + Pf @ lam" in line]
     if len(hits) != 1:
@@ -580,12 +580,12 @@ def main() -> int:
         try:
             L = load_library()
         except ImportError as e:
-            print(f"awesomepkf (prg) not importable: {e}. Set PYTHONPATH or use --no-lib.")
+            print(f"awesomepkf not importable: {e}. Set PYTHONPATH or use --no-lib.")
             return 2
         wc = _WarnCounter()
-        logging.getLogger("prg").addHandler(wc)
-        logging.getLogger("prg").setLevel(logging.WARNING)
-        logging.getLogger("prg").propagate = False
+        logging.getLogger("awesomepkf").addHandler(wc)
+        logging.getLogger("awesomepkf").setLevel(logging.WARNING)
+        logging.getLogger("awesomepkf").propagate = False
 
     worst = {k: {"TI": None, "TV": None, "MP": None} for k, _, _ in ROWS}
     info_w: dict = {}

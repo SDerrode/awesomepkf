@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] — 2.18.0
+
+Packaging release: no change in results (full test suite unchanged, Table III of the TSP paper reproduced
+identically from the moved script).
+
+### Changed
+- **Import package renamed `prg` → `awesomepkf`**, the name of the distribution. The generic name `prg` clashed
+  with other libraries (pmmforecast shipped a `prg` package until 0.25). `import prg` and `import prg.<module>`
+  keep working through a deprecated alias that returns the very same module objects as `awesomepkf.<module>`
+  (same classes, so `isinstance` checks and monkeypatching behave as before), with a `DeprecationWarning`; the
+  alias will be removed in 3.0. Console scripts, tests, notebooks, experiments and docs use `awesomepkf`.
+- **`import awesomepkf` no longer loads matplotlib, pandas, sympy or rich** (≈ 1 ms instead of 0.8 s warm and
+  several seconds on a first import): the public names are imported on first access (PEP 562) and those
+  dependencies are imported when a feature needs them (`awesomepkf.utils.lazy.lazy_import`).
+- **Importing awesomepkf no longer changes `matplotlib.rcParams`**: `awesomepkf.utils.plot_settings` only defines
+  constants, and its new `apply_style()` is applied when awesomepkf itself first draws a figure. User figures
+  keep their own style; awesomepkf's figures look as before.
+- **Paper scripts moved out of the package**: `run_paper_section4*.py` and `run_paper_section5*.py` are now in
+  `experiments/paper_tsp/` (run them from a clone: `python experiments/paper_tsp/run_paper_section4.py`). Run
+  from an installed package they used to write a `papier_NonLinearPKF/` folder next to `site-packages`.
+- **License: AGPL-3.0-or-later** (was AGPL-3.0-only), like pmmforecast, awesomePMC and awesomeTMC; README gains a
+  License section.
+- PyPI metadata: development status "5 - Production/Stable" (was "3 - Alpha"), Python 3.13 and 3.14 declared,
+  links to the issues, changelog, citation file and paper.
+
+### Added
+- `codemeta.json` (CodeMeta 3.0), so that HAL can pre-fill software deposits.
+
 ## [2.17.0] - 2026-11-29
 
 Library release: two fixes that change results (`NonLinear_UKF` with correlated

@@ -1,62 +1,43 @@
-"""
-AwesomePKF — Pairwise Kalman Filter and variants.
+"""Deprecated alias of :mod:`awesomepkf`.
 
-Public API
-----------
-Filters:
-    Linear_PKF      — Linear Pairwise Kalman Filter
-    NonLinear_EPKF  — Extended Pairwise Kalman Filter
-    NonLinear_UPKF  — Unscented Pairwise Kalman Filter
-    NonLinear_UKF   — Unscented Kalman Filter (adapted for pairwise models)
-    NonLinear_PPF   — Pairwise Particle Filter
-    NonLinear_PF    — Bootstrap Particle Filter
-
-Parameters:
-    ParamLinear     — Parameter object for linear models
-    ParamNonLinear  — Parameter object for nonlinear models
-
-Model factories:
-    ModelFactoryLinear    — Discover and instantiate linear models by name
-    ModelFactoryNonLinear — Discover and instantiate nonlinear models by name
-
-Example
--------
->>> from prg import Linear_PKF, ParamLinear
->>> from prg.models.linear import ModelFactoryLinear
->>> model = ModelFactoryLinear.create("model_x1_y1_AQ_pairwise")
->>> params = model.get_params()
->>> dim_x, dim_y = params.pop("dim_x"), params.pop("dim_y")
->>> param = ParamLinear(0, dim_x, dim_y, **params)
->>> pkf = Linear_PKF(param, sKey=42)
->>> results = pkf.process_N_data(N=100)
+The import package of awesomepkf was renamed from ``prg`` to ``awesomepkf`` in 2.18.0: the generic name ``prg``
+clashed with other libraries. ``import prg`` and ``import prg.<module>`` keep working and return the very same
+module objects as ``awesomepkf`` / ``awesomepkf.<module>`` (same classes, so ``isinstance`` checks and
+monkeypatching behave as before), with a :class:`DeprecationWarning`. This alias will be removed in 3.0.
 """
 
-__version__ = "2.17.0"
+import importlib
+import importlib.abc
+import importlib.util
+import sys
+import warnings
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.nonlinear_epkf import NonLinear_EPKF
-from prg.classes.nonlinear_pf import NonLinear_PF
-from prg.classes.nonlinear_ppf import NonLinear_PPF
-from prg.classes.nonlinear_ukf import NonLinear_UKF
-from prg.classes.nonlinear_upkf import NonLinear_UPKF
-from prg.classes.param_linear import ParamLinear
-from prg.classes.param_nonlinear import ParamNonLinear
-from prg.models.linear import ModelFactoryLinear
-from prg.models.nonlinear import ModelFactoryNonLinear
+warnings.warn(
+    "The 'prg' package is deprecated: awesomepkf is now imported as 'awesomepkf' "
+    "(e.g. 'from awesomepkf import Linear_PKF'). The 'prg' alias will be removed in 3.0.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
-__all__ = [
-    # Filters
-    "Linear_PKF",
-    # Model factories
-    "ModelFactoryLinear",
-    "ModelFactoryNonLinear",
-    "NonLinear_EPKF",
-    "NonLinear_PF",
-    "NonLinear_PPF",
-    "NonLinear_UKF",
-    "NonLinear_UPKF",
-    # Parameters
-    "ParamLinear",
-    "ParamNonLinear",
-    "__version__",
-]
+import awesomepkf as _awesomepkf
+
+
+class _AliasFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Resolve ``prg.<x>`` to the already-imported (or freshly imported) ``awesomepkf.<x>`` module."""
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith("prg."):
+            return importlib.util.spec_from_loader(fullname, self, is_package=True)
+        return None
+
+    def create_module(self, spec):
+        return importlib.import_module("awesomepkf" + spec.name[len("prg"):])
+
+    def exec_module(self, module):  # the target module is already executed
+        pass
+
+
+if not any(isinstance(f, _AliasFinder) for f in sys.meta_path):
+    sys.meta_path.insert(0, _AliasFinder())
+
+sys.modules["prg"] = _awesomepkf

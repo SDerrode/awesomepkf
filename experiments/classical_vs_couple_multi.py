@@ -8,17 +8,17 @@ averaged over seeds: the smoothed-state MSE penalty of the best-fit classical mo
 (``refit``) and of the naive ablation (``ablated``) relative to the couple smoother,
 and the couple/refit NEES (calibrated = 1, normalised by dim X).
 
-Run (with ``prg`` importable):  python experiments/classical_vs_couple_multi.py
+Run (with ``awesomepkf`` importable):  python experiments/classical_vs_couple_multi.py
 """
 from __future__ import annotations
 
 import numpy as np
 from scipy.linalg import solve_discrete_lyapunov
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.linear_pks import Linear_PKS_VAR
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear._amq import LinearAmQ
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.linear_pks import Linear_PKS_VAR
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
 
 inv = np.linalg.inv
 

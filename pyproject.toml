@@ -7,7 +7,7 @@ name = "awesomepkf"
 version = "2.17.0"
 description = "Pairwise Kalman Filter (PKF) and variants (EPKF, UPKF, PPF) and pairwise smoothers for linear and nonlinear state estimation"
 readme = "README.md"
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
@@ -24,12 +24,14 @@ keywords = [
     "bayesian filtering",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -60,7 +62,7 @@ gui = [
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
-    "tomli-w>=1.0",   # round-trip test for prg.utils.session (save_config)
+    "tomli-w>=1.0",   # round-trip test for awesomepkf.utils.session (save_config)
 ]
 notebooks = [
     # Execute the tutorial notebooks in CI (pytest --nbmake) to catch API drift.
@@ -79,18 +81,22 @@ all = [
 ]
 
 [project.scripts]
-awesomepkf-simulate    = "prg.run_simulator:main"
-awesomepkf-pkf         = "prg.run_linear_pkf:main"
-awesomepkf-epkf        = "prg.run_nonlinear_epkf:main"
-awesomepkf-upkf        = "prg.run_nonlinear_upkf:main"
-awesomepkf-ukf         = "prg.run_nonlinear_ukf:main"
-awesomepkf-ppf         = "prg.run_nonlinear_ppf:main"
-awesomepkf-pf          = "prg.run_nonlinear_pf:main"
-awesomepkf-fit-pkf     = "prg.run_learn_pmm:main"
+awesomepkf-simulate    = "awesomepkf.run_simulator:main"
+awesomepkf-pkf         = "awesomepkf.run_linear_pkf:main"
+awesomepkf-epkf        = "awesomepkf.run_nonlinear_epkf:main"
+awesomepkf-upkf        = "awesomepkf.run_nonlinear_upkf:main"
+awesomepkf-ukf         = "awesomepkf.run_nonlinear_ukf:main"
+awesomepkf-ppf         = "awesomepkf.run_nonlinear_ppf:main"
+awesomepkf-pf          = "awesomepkf.run_nonlinear_pf:main"
+awesomepkf-fit-pkf     = "awesomepkf.run_learn_pmm:main"
 
 [project.urls]
 Homepage   = "https://github.com/SDerrode/awesomepkf"
 Repository = "https://github.com/SDerrode/awesomepkf"
+Issues     = "https://github.com/SDerrode/awesomepkf/issues"
+Changelog  = "https://github.com/SDerrode/awesomepkf/blob/main/CHANGELOG.md"
+Citation   = "https://github.com/SDerrode/awesomepkf/blob/main/CITATION.cff"
+Paper      = "https://hal.science/hal-05645741"
 
 [tool.ruff]
 target-version = "py310"
@@ -130,14 +136,15 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"prg/tests/*" = ["B011"]                     # tests peuvent utiliser assert False
-"prg/run_paper_section*.py" = ["PLR0915"]   # scripts de papier longs par nature
+"awesomepkf/tests/*" = ["B011"]                     # tests peuvent utiliser assert False
+"experiments/paper_tsp/run_paper_section*.py" = ["PLR0915"]   # scripts de papier longs par nature
 
 [tool.hatch.build.targets.wheel]
-packages = ["prg"]
+packages = ["awesomepkf", "prg"]   # prg: deprecated alias of awesomepkf (removed in 3.0)
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "awesomepkf/",
     "prg/",
     "README.md",
     "LICENSE",
@@ -146,6 +153,6 @@ include = [
 exclude = [
     "data/",
     "notebooks/",
-    "prg/tests/",
+    "awesomepkf/tests/",
     ".claude/",
 ]

@@ -21,7 +21,7 @@ authors:
     orcid: "https://orcid.org/0000-0002-2865-2057"
 version: 2.17.0
 date-released: "2026-11-29"
-license: AGPL-3.0-only
+license: AGPL-3.0-or-later
 repository-code: "https://github.com/SDerrode/awesomepkf"
 url: "https://pypi.org/project/awesomepkf/"
 doi: 10.5281/zenodo.24644707

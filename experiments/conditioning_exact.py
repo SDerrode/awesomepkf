@@ -26,7 +26,7 @@ Two sets of models are run through the same four stress regimes (D, S, C, M), at
          deviations ~ logU[0.5, 2].
 For every case, ONE float64 record (x, y)_{0:N} per seed is simulated and the SAME y record
 is smoothed by
-  * the six LIBRARY smoothers (awesomepkf, prg.classes.linear_pks): RTS, BF, MBF,
+  * the six LIBRARY smoothers (awesomepkf, awesomepkf.classes.linear_pks): RTS, BF, MBF,
     2F (= Linear_PKS_MF), DWY, VAR. It requires awesomepkf >= 2.16.0 (the version
     actually imported is recorded in meta.library), in which the shared 2F/DWY backward
     filter re-symmetrises Sigma_n, Q^b_n, P^b_{n-1|n} and every conditioned covariance at
@@ -58,7 +58,7 @@ reported both for the raw algorithm output ("raw") and for what the library hand
 Library aborts: every exception is recorded with the library check that raised it. The
 script wraps (in-process) PKF._check_invertible (to record which InvertibleMatrix test
 failed: normalised determinant, cond >= 1e12, rank, residual) and the module-level
-cho_factor used by prg.classes.linear_pks and prg.classes.pkf (to record the float64 matrix
+cho_factor used by awesomepkf.classes.linear_pks and awesomepkf.classes.pkf (to record the float64 matrix
 whose Cholesky factorisation failed). Each abort gets a cause, a "tolerance artefact" flag
 (True when the abort comes from a fixed-threshold test on a float64 matrix that is
 nevertheless Cholesky-factorisable) and, when the failing matrix has an exact counterpart,
@@ -160,15 +160,15 @@ import numpy as np
 from scipy.linalg import LinAlgError, cho_factor, cho_solve, solve_discrete_lyapunov
 
 try:  # the library must be importable (PYTHONPATH=/path/to/awesomePKF)
-    import prg  # noqa: F401
+    import awesomepkf  # noqa: F401
 except ImportError:  # pragma: no cover - convenience fallback
     _root = os.environ.get("AWESOMEPKF_ROOT")
     if _root:
         sys.path.insert(0, _root)
 
-import prg.classes.linear_pks as _lpk
-import prg.classes.pkf as _pkfmod
-from prg.classes.linear_pks import (
+import awesomepkf.classes.linear_pks as _lpk
+import awesomepkf.classes.pkf as _pkfmod
+from awesomepkf.classes.linear_pks import (
     Linear_PKS_BF,
     Linear_PKS_DWY,
     Linear_PKS_MBF,
@@ -177,12 +177,12 @@ from prg.classes.linear_pks import (
     Linear_PKS_VAR,
     _cond_xy,
 )
-from prg.classes.matrix_diagnostics import InvertibleMatrix
-from prg.classes.matrix_diagnostics.status import Status
-from prg.classes.param_linear import ParamLinear
-from prg.classes.pkf import PKF
-from prg.models.linear._amq import LinearAmQ
-from prg.utils.exceptions import InvertibilityError
+from awesomepkf.classes.matrix_diagnostics import InvertibleMatrix
+from awesomepkf.classes.matrix_diagnostics.status import Status
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.classes.pkf import PKF
+from awesomepkf.models.linear._amq import LinearAmQ
+from awesomepkf.utils.exceptions import InvertibilityError
 
 HERE = Path(__file__).resolve().parent
 LETTER = HERE.parent
@@ -216,7 +216,7 @@ ALL_NAMES = NAMES + list(VARIANTS)          # what run_case runs
 CONS_ROUNDOFF = 1e-12     # stock vs control output difference regarded as round-off level
 CONS_RATIO = 10.0         # stock vs control errors (vs the reference) "differ": ratio > this
 
-logging.getLogger("prg").setLevel(logging.CRITICAL)   # regularisations are captured below
+logging.getLogger("awesomepkf").setLevel(logging.CRITICAL)   # regularisations are captured below
 
 # ----------------------------------------------------------------------------------
 # Capture of the smoothed covariances BEFORE the library's in-place regularisation,
@@ -309,8 +309,8 @@ def _wrap_cho_factor(orig, where):
 
 PKF._check_covariance = _recording_check   # this process (and its workers) only
 PKF._check_invertible = _recording_check_invertible
-_lpk.cho_factor = _wrap_cho_factor(cho_factor, "prg.classes.linear_pks")
-_pkfmod.cho_factor = _wrap_cho_factor(cho_factor, "prg.classes.pkf")
+_lpk.cho_factor = _wrap_cho_factor(cho_factor, "awesomepkf.classes.linear_pks")
+_pkfmod.cho_factor = _wrap_cho_factor(cho_factor, "awesomepkf.classes.pkf")
 
 # ----------------------------------------------------------------------------------
 # Replicates of the library's shared backward filter: "v2160" (= the library used, checked
@@ -321,7 +321,7 @@ _STOCK_COND_XY = _lpk._cond_xy
 
 
 def _cond_xy_v2151(mean_z, Pzz, y, dx):
-    """prg.classes.linear_pks._cond_xy as released in awesomepkf 2.15.1 (the conditioned
+    """awesomepkf.classes.linear_pks._cond_xy as released in awesomepkf 2.15.1 (the conditioned
     covariance is NOT symmetrised). Used only by the 2F*/DWY* consistency control."""
     mx, my = mean_z[:dx], mean_z[dx:]
     Pxx = Pzz[:dx, :dx]
@@ -331,7 +331,7 @@ def _cond_xy_v2151(mean_z, Pzz, y, dx):
 
 
 def backward_filter_replicate(s, N_records, mode="v2160", partial=False):
-    """Line-by-line replicate of prg.classes.linear_pks._dwy_backward_filter.
+    """Line-by-line replicate of awesomepkf.classes.linear_pks._dwy_backward_filter.
 
     mode "v2160": the library function of awesomepkf >= 2.16.0: Sigma_n, Q^b_n and P^b_{n-1|n} re-symmetrised at each step, conditioned
       covariances symmetrised by _cond_xy. Checked bitwise against the library at run time
@@ -406,8 +406,8 @@ def _v2160_backward_filter(s, N_records):
 def library_info():
     """awesomepkf version actually imported: package version string, git HEAD and whether
     the source tree has uncommitted changes (with hashes of the diff)."""
-    root = Path(sys.modules["prg"].__file__).resolve().parent.parent
-    info = {"path": str(root), "prg.__version__": getattr(sys.modules["prg"], "__version__", None)}
+    root = Path(sys.modules["awesomepkf"].__file__).resolve().parent.parent
+    info = {"path": str(root), "awesomepkf.__version__": getattr(sys.modules["awesomepkf"], "__version__", None)}
 
     def git(*a):
         return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True,
@@ -420,7 +420,7 @@ def library_info():
         info["untracked_files"] = [ln[3:] for ln in st if ln[:2] == "??"]
         info["dirty"] = bool(info["modified_files"])
         info["git_diff_sha256"] = hashlib.sha256(diff.encode()).hexdigest()
-        info["git_diff_prg_sha256"] = hashlib.sha256(git("diff", "--", "prg").encode()).hexdigest()
+        info["git_diff_prg_sha256"] = hashlib.sha256(git("diff", "--", "awesomepkf").encode()).hexdigest()
         info["git_diff_numstat"] = git("diff", "--numstat").strip().splitlines()
     except (OSError, subprocess.CalledProcessError) as e:
         info["git_error"] = f"{type(e).__name__}: {e}"
@@ -906,7 +906,7 @@ def mp_rel_diff(xa, xb, Pa, Pb, Ca=None, Cb=None):
 # ----------------------------------------------------------------------------------
 def run_library(cls, param, X, Y, q, control=False, bfilter=None):
     """One library run. control=True: 2F*/DWY* consistency control (the control backward
-    filter and the 2.15.1 _cond_xy swapped into prg.classes.linear_pks for the duration of
+    filter and the 2.15.1 _cond_xy swapped into awesomepkf.classes.linear_pks for the duration of
     this call, this process only). bfilter: another backward filter to swap in (self-check).
     After the run, the number of in-place regularisations seen by the wrapper is compared
     with the library's own record (PKF.covariance_regularisations)."""
@@ -1211,7 +1211,7 @@ def conditioning(inst, model, q, ref, ex, dense_J=True):
             ie["Pb (backward filter)"] = _relerr(bp["Pb"], ex["Pb"])
         ie["Pb_backward_filter_failed_at_n"] = bp["failed_at"]
         ie["rho_Ab_xx_max"] = float(max(spectral_radius(m[:P]) for m in ex["Mb"]))
-    # VAR pivots: operation-for-operation replicate of prg.classes.linear_pks._lifted_pass
+    # VAR pivots: operation-for-operation replicate of awesomepkf.classes.linear_pks._lifted_pass
     # (same float64 operations in the same order), to locate the pivot whose Cholesky
     # factorisation fails (the library's error message always reports step = k0).
     E = np.zeros((P + q, P))
@@ -2128,14 +2128,14 @@ def _pow10_label(v, _pos=None):
 
 def make_figure_base(results, q_fig, path):
     import matplotlib as mpl
-    mpl.rcdefaults()   # drop prg's plot_settings (backend is not reset)
+    mpl.rcdefaults()   # drop awesomepkf's plot_settings (backend is not reset)
     mpl.use("Agg")
     import matplotlib.font_manager as fm
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
     avail = {f.name for f in fm.fontManager.ttflist}
     family = next((f for f in ("Arial", "Helvetica", "Liberation Sans") if f in avail), "DejaVu Sans")
-    mpl.rcParams.update({   # set AFTER prg is imported (prg's plot_settings would override)
+    mpl.rcParams.update({   # set AFTER awesomepkf is imported (awesomepkf's plot_settings would override)
         "pdf.fonttype": 42, "ps.fonttype": 42, "font.family": "sans-serif",
         "font.sans-serif": [family], "mathtext.fontset": "stixsans",
         "font.size": 8, "axes.labelsize": 9, "axes.titlesize": 9, "xtick.labelsize": 8,
@@ -2273,12 +2273,12 @@ def make_figure_base(results, q_fig, path):
 
 def _fig_style():
     import matplotlib as mpl
-    mpl.rcdefaults()   # drop prg's plot_settings (backend is not reset)
+    mpl.rcdefaults()   # drop awesomepkf's plot_settings (backend is not reset)
     mpl.use("Agg")
     import matplotlib.font_manager as fm
     avail = {f.name for f in fm.fontManager.ttflist}
     family = next((f for f in ("Arial", "Helvetica", "Liberation Sans") if f in avail), "DejaVu Sans")
-    mpl.rcParams.update({   # set AFTER prg is imported (prg's plot_settings would override)
+    mpl.rcParams.update({   # set AFTER awesomepkf is imported (awesomepkf's plot_settings would override)
         "pdf.fonttype": 42, "ps.fonttype": 42, "font.family": "sans-serif",
         "font.sans-serif": [family], "mathtext.fontset": "stixsans",
         "font.size": 8, "axes.labelsize": 9, "axes.titlesize": 9, "xtick.labelsize": 8,
@@ -3143,7 +3143,7 @@ def library_note(results):
     n_bit = sum(bool(v.get("bitwise_identical")) for v in runs)
     n_fail = sum("same_failure" in v for v in runs)
     n_same = sum(bool(v.get("same_failure")) for v in runs)
-    return (f"Library: awesomepkf at {lib.get('path')} (prg.__version__ {lib.get('prg.__version__')}), git HEAD "
+    return (f"Library: awesomepkf at {lib.get('path')} (awesomepkf.__version__ {lib.get('awesomepkf.__version__')}), git HEAD "
             f"{lib.get('git_head')}, source tree {'with uncommitted changes' if lib.get('dirty') else 'clean'}"
             f" (modified: {', '.join(lib.get('modified_files') or []) or 'none'}). A line-by-line replicate of "
             f"its 2F/DWY backward filter (Sigma_n, Q^b_n, P^b_n-1|n and the conditioned covariances "
@@ -3566,7 +3566,7 @@ def main():
                 "versions": {"python": sys.version.split()[0], "numpy": np.__version__,
                              "scipy": scipy.__version__, "mpmath": mp.__version__,
                              "matplotlib": mpl.__version__,
-                             "prg_path": str(Path(sys.modules["prg"].__file__).parent)},
+                             "prg_path": str(Path(sys.modules["awesomepkf"].__file__).parent)},
                 "regimes": {k: {kk: vv for kk, vv in v.items() if kk != "xlabel"}
                             for k, v in REGIMES.items()},
                 "base": {"A0": {str(q): A0[q].tolist() for q in QS},

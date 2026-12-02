@@ -1,6 +1,6 @@
 {
   "python.REPL.enableREPLSmartSend": false,
-  "python.testing.pytestArgs": ["prg"],
+  "python.testing.pytestArgs": ["awesomepkf"],
   "python.testing.unittestEnabled": false,
   "python.testing.pytestEnabled": true
 }

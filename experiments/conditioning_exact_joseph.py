@@ -34,8 +34,8 @@ import conditioning_exact as ce
 import numpy as np
 from scipy.linalg import LinAlgError, cho_factor, cho_solve
 
-import prg.classes.linear_pks as _lpk
-from prg.utils.exceptions import CovarianceError
+import awesomepkf.classes.linear_pks as _lpk
+from awesomepkf.utils.exceptions import CovarianceError
 
 HERE = Path(__file__).resolve().parent
 OUT_JSON = HERE / "conditioning_exact_joseph_results.json"

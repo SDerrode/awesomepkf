@@ -74,7 +74,7 @@ best-in-class finite-N MSE; mean only, NEES not controlled; needs the true x and
 rho, implies a y law far from the truth). The interpretation bullets and caption notes in
 design are generated from the results of the run (`derive_text`).
 
-Run (awesomepkf's ``prg`` must be importable, only for the MC check):
+Run (awesomepkf's ``awesomepkf`` must be importable, only for the MC check):
     PYTHONPATH=/path/to/awesomePKF python -B experiments/classical_vs_pairwise_exact.py
 Options: --no-mc (skip the library MC check), --no-oracle (skip the finite-N MSE-best
          search), --no-capacity (skip the best-in-class capacity section),
@@ -1247,12 +1247,12 @@ def oracle_textbook_scalar(At, Rt, N, starts: dict) -> dict:
 # ----------------------------------------------------------------------------
 def mc_validate(At, Rt, p, q, N, models: dict, exact: dict, seeds: int) -> dict:
     try:
-        from prg.classes.linear_pkf import Linear_PKF
-        from prg.classes.linear_pks import Linear_PKS_VAR
-        from prg.classes.param_linear import ParamLinear
-        from prg.models.linear._amq import LinearAmQ
+        from awesomepkf.classes.linear_pkf import Linear_PKF
+        from awesomepkf.classes.linear_pks import Linear_PKS_VAR
+        from awesomepkf.classes.param_linear import ParamLinear
+        from awesomepkf.models.linear._amq import LinearAmQ
     except ImportError as e:  # pragma: no cover
-        raise SystemExit("awesomepkf's prg package is not importable; set PYTHONPATH "
+        raise SystemExit("the awesomepkf package is not importable; set PYTHONPATH "
                          "or run with --no-mc") from e
 
     def param(A, R):
@@ -1331,12 +1331,12 @@ def mc_validate_unstable(seeds: int, N: int = N_STEPS) -> dict:
     information-form smoother (K = -Jxx^-1 Jxy), and a Monte Carlo of Linear_PKS_VAR (`seeds`
     records) against the exact MSE / NEES."""
     try:
-        import prg.classes.linear_pks as lib_pks
-        from prg.classes.linear_pkf import Linear_PKF
-        from prg.classes.param_linear import ParamLinear
-        from prg.models.linear._amq import LinearAmQ
+        import awesomepkf.classes.linear_pks as lib_pks
+        from awesomepkf.classes.linear_pkf import Linear_PKF
+        from awesomepkf.classes.param_linear import ParamLinear
+        from awesomepkf.models.linear._amq import LinearAmQ
     except ImportError as e:  # pragma: no cover
-        raise SystemExit("awesomepkf's prg package is not importable; set PYTHONPATH "
+        raise SystemExit("the awesomepkf package is not importable; set PYTHONPATH "
                          "or run with --no-mc") from e
 
     def param(A, R, A_placeholder=None):
@@ -1432,7 +1432,7 @@ def make_figure(res: dict) -> None:
     avail = {f.name for f in fm.fontManager.ttflist}
     font = next((f for f in ("Arial", "Helvetica", "Liberation Sans") if f in avail),
                 "DejaVu Sans")
-    # set AFTER any prg import (prg's plot_settings would otherwise override)
+    # set AFTER any awesomepkf import (awesomepkf's plot_settings would otherwise override)
     mpl.rcParams.update({
         "pdf.fonttype": 42, "ps.fonttype": 42,
         "font.family": "sans-serif", "font.sans-serif": [font],
@@ -1442,7 +1442,7 @@ def make_figure(res: dict) -> None:
         "lines.linewidth": 1.2, "lines.markersize": 4,
         "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
         "savefig.dpi": 300, "savefig.facecolor": "white", "figure.facecolor": "white",
-        "figure.dpi": 100,      # fixed: prg's plot_settings sets 150, which moves tight_layout
+        "figure.dpi": 100,      # fixed: awesomepkf's plot_settings sets 150, which moves tight_layout
         "axes.prop_cycle": mpl.cycler(color=["#000000"]),
         "legend.frameon": False,
     })

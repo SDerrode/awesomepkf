@@ -8,7 +8,7 @@ nuisance. Lambda is computed twice on every record:
   * "exact": both y-log-likelihoods (pairwise Kalman filter, prior z_0 ~ N(0, I)) maximized
     directly by BFGS, the free fit started from the null optimum and from the EM end point;
     this is the statistic reported in the paper;
-  * "em": the library estimator prg.learning.em_partial_dynamics.back_action_lrt with
+  * "em": the library estimator awesomepkf.learning.em_partial_dynamics.back_action_lrt with
     polish=False (partial EM only, max_iter=100, relative plateau tolerance 1e-6; since
     awesomepkf 2.16.6 its default polishes the EM end points into the exact statistic), kept
     as a diagnostic: its early stop leaves the free fit short of the maximum along weakly
@@ -46,13 +46,13 @@ def _locate_repo_root() -> Path:
     env_root = os.environ.get("AWESOMEPKF_ROOT")
     if env_root:
         p = Path(env_root).expanduser().resolve()
-        if (p / "prg").is_dir():
+        if (p / "awesomepkf").is_dir():
             return p
     here = Path(__file__).resolve()
     for ancestor in [here.parent, *here.parents]:
-        if (ancestor / "prg" / "classes" / "linear_pks.py").exists():
+        if (ancestor / "awesomepkf" / "classes" / "linear_pks.py").exists():
             return ancestor
-        if (ancestor / "awesomePKF" / "prg" / "classes" / "linear_pks.py").exists():
+        if (ancestor / "awesomePKF" / "awesomepkf" / "classes" / "linear_pks.py").exists():
             return ancestor / "awesomePKF"
     raise RuntimeError("Cannot locate awesomePKF repo root (set AWESOMEPKF_ROOT).")
 
@@ -61,10 +61,10 @@ REPO_ROOT = _locate_repo_root()
 sys.path.insert(0, str(REPO_ROOT))
 os.chdir(REPO_ROOT)
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.param_linear import ParamLinear
-from prg.learning.em_partial_dynamics import back_action_lrt, estimate_dynamics_em
-from prg.models.linear._amq import LinearAmQ
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.learning.em_partial_dynamics import back_action_lrt, estimate_dynamics_em
+from awesomepkf.models.linear._amq import LinearAmQ
 
 OUT = Path(__file__).resolve().parent
 

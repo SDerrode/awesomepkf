@@ -21,7 +21,7 @@ We sweep the coupling strength ``rho`` (scales both ``A^{xy}`` and ``R^{xy}``) a
 report, against ground truth, the smoothed-state MSE and the normalised estimation
 error squared (NEES/dim X, calibrated value = 1), with +/- 1 s.e. bands over seeds.
 
-Run (with ``prg`` importable, e.g. from the awesomepkf repo root):
+Run (with ``awesomepkf`` importable, e.g. from the awesomepkf repo root):
     python experiments/classical_vs_couple.py
 """
 from __future__ import annotations
@@ -31,10 +31,10 @@ from pathlib import Path
 import numpy as np
 from scipy.linalg import solve_discrete_lyapunov
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.linear_pks import Linear_PKS_VAR
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear._amq import LinearAmQ
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.linear_pks import Linear_PKS_VAR
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
 
 DX, DY, DZ = 1, 1, 2
 AXX, AYX, AYY = 0.6, 0.3, 0.4          # blocks shared by both models
@@ -166,7 +166,7 @@ def _replot_from_cache() -> dict:
 def _plot(res: dict) -> None:
     import matplotlib as mpl
     mpl.use("Agg")
-    # Shared paper figure style. Set AFTER any awesomepkf/prg plot_settings import
+    # Shared paper figure style. Set AFTER any awesomepkf/awesomepkf plot_settings import
     # (those ran at module import time above) so these rcParams win; explicit
     # colors are given on every plot call so nothing is left to a prop_cycle.
     mpl.rcParams.update({

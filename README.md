@@ -57,6 +57,9 @@ See [`experiments/README.md`](experiments/README.md) for exact commands, expecte
 pip install awesomepkf
 ```
 
+The package is imported as `awesomepkf` (`from awesomepkf import Linear_PKF`). Before 2.18.0 it was
+imported as `prg`: that name still works, with a deprecation warning, and will be removed in 3.0.
+
 ### From source
 
 ```bash
@@ -81,8 +84,8 @@ pip install -e ".[dev]"
 ## Quick Start
 
 ```python
-from prg.classes.linear_pkf import Linear_PKF
-from prg.models.linear import ModelFactoryLinear
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.models.linear import ModelFactoryLinear
 
 model = ModelFactoryLinear.create("model_x1_y1_AQ_pairwise")
 pkf = Linear_PKF(model)
@@ -112,14 +115,14 @@ Interactive Jupyter notebooks are available in the [`notebooks/`](notebooks/) di
 | 06 | [`tutorial_06_filter_runner_and_config.ipynb`](notebooks/tutorial_06_filter_runner_and_config.ipynb) | High-level orchestration with `FilterRunner` and `RunOptions`; parameter sweeps via `model_kwargs`; saving and replaying experiments through a reproducible JSON spec |
 | 07 | [`tutorial_07_smoothers.ipynb`](notebooks/tutorial_07_smoothers.ipynb) | Pairwise smoothing — backward recursion and forward-filtering / backward-smoothing; ±2σ envelope shrinkage, the Joseph form, and a decision rule for choosing among the available smoothers |
 | 08 | [`tutorial_08_real_data_pkf_learning.ipynb`](notebooks/tutorial_08_real_data_pkf_learning.ipynb) | Estimating the 1D linear PMM parameters `(a, b, c, d, e)` from a real two-column time series (wind-farm active power vs wind speed); PMM vs HMM/Kalman projection; converting to `LinearAmQ` kwargs |
-| 09 | [`tutorial_09_linear_smoothers.ipynb`](notebooks/tutorial_09_linear_smoothers.ipynb) | The six linear pairwise smoothers behind one façade `Linear_PKS(param, method=...)` — RTS, BF, MBF, MF, DWY and the variational/lifted `VAR` form; shows all six return the same smoothed mean/covariance to round-off (~1e-15), companion to the `python -m prg.run_dwy_equivalence` non-regression check |
-| 10 | [`tutorial_10_learning_and_testing.ipynb`](notebooks/tutorial_10_learning_and_testing.ipynb) | Learning and testing the couple structure: partial-EM recovery of the back-action `A_xy` and observation-memory `A_yy` from the classical initialisation, the `A_yy`-tighter-than-`A_xy` identifiability, and a likelihood-ratio test for back-action (`prg.learning.em_partial_dynamics`) |
+| 09 | [`tutorial_09_linear_smoothers.ipynb`](notebooks/tutorial_09_linear_smoothers.ipynb) | The six linear pairwise smoothers behind one façade `Linear_PKS(param, method=...)` — RTS, BF, MBF, MF, DWY and the variational/lifted `VAR` form; shows all six return the same smoothed mean/covariance to round-off (~1e-15), companion to the `python -m awesomepkf.run_dwy_equivalence` non-regression check |
+| 10 | [`tutorial_10_learning_and_testing.ipynb`](notebooks/tutorial_10_learning_and_testing.ipynb) | Learning and testing the couple structure: partial-EM recovery of the back-action `A_xy` and observation-memory `A_yy` from the classical initialisation, the `A_yy`-tighter-than-`A_xy` identifiability, and a likelihood-ratio test for back-action (`awesomepkf.learning.em_partial_dynamics`) |
 
 ---
 
 ## Parameter learning from data
 
-The [`prg.learning`](prg/learning/) module offers three estimators for the
+The [`awesomepkf.learning`](awesomepkf/learning/) module offers three estimators for the
 linear-Gaussian case: a **method-of-moments** fit of the scalar PMM, a **partial EM**
 for the joint noise covariance, and a **partial EM** for the couple dynamics blocks
 (back-action and observation memory) together with a likelihood-ratio test for
@@ -152,7 +155,7 @@ local copy if needed.
 ### Partial EM for the noise covariance (linear-Gaussian)
 
 For a linear-Gaussian pairwise couple `Z = (X, Y)` with the transition `A`
-**known**, [`prg.learning.estimate_noise_em`](prg/learning/em_partial_noise.py)
+**known**, [`awesomepkf.learning.estimate_noise_em`](awesomepkf/learning/em_partial_noise.py)
 runs a partial EM that estimates **only** the joint process-noise covariance `Q`
 (with `B = I`, so `Q` is the effective process covariance). The E-step uses the
 variational linear smoother (`method="VAR"`, the only backward pass exposing the
@@ -160,7 +163,7 @@ lag-one cross-covariance `Mk_smooth`); the M-step is a unique closed form given
 `A`, and the observed-data log-likelihood it returns is monotone non-decreasing.
 
 ```python
-from prg.learning import estimate_noise_em
+from awesomepkf.learning import estimate_noise_em
 
 result = estimate_noise_em(param, data, block_diagonal=True)
 result.Q          # estimated (dim_xy, dim_xy) joint noise covariance, PSD
@@ -179,7 +182,7 @@ cleanly at modest `N`. This is a **library function** (returning an
 
 ### Partial EM for the couple dynamics — back-action and observation memory (linear-Gaussian)
 
-Dually, [`prg.learning.estimate_dynamics_em`](prg/learning/em_partial_dynamics.py)
+Dually, [`awesomepkf.learning.estimate_dynamics_em`](awesomepkf/learning/em_partial_dynamics.py)
 holds `A_xx`, `A_yx`, `Q` fixed and learns the two **couple-defining** transition
 blocks — the back-action `A_xy` (Y → X) and the observation memory `A_yy` (Y → Y),
 both zero in a classical model — starting from the classical initialisation
@@ -189,12 +192,12 @@ identifiable, whereas the latent-mediated `A_xy` is identifiable only up to the 
 gauge — so `A_yy` recovers more tightly.
 
 Whether back-action is present at all is a hypothesis test:
-[`back_action_lrt`](prg/learning/em_partial_dynamics.py) fits `A_xy` free vs.
+[`back_action_lrt`](awesomepkf/learning/em_partial_dynamics.py) fits `A_xy` free vs.
 `A_xy = 0` (with `A_yy` a free nuisance in both) and returns the likelihood-ratio
 statistic, asymptotically `χ²` with `dim_x·dim_y` degrees of freedom under `H0`.
 
 ```python
-from prg.learning import estimate_dynamics_em, back_action_lrt
+from awesomepkf.learning import estimate_dynamics_em, back_action_lrt
 
 res = estimate_dynamics_em(classical_init_param, data)   # learns A_xy, A_yy
 res.A_xy, res.A_yy, res.loglik, res.converged
@@ -221,7 +224,7 @@ The repository provides a program called **run_simulator.py** to simulate data a
 
 ## Filters
 
-Each filter is exposed through a single `run_<filter>.py` script (a thin wrapper over `prg.run_filter`). The same script does both jobs: it **simulates and filters** when given `--N`, or **filters a previously saved file** when given `--data-filename` (the two are mutually exclusive).
+Each filter is exposed through a single `run_<filter>.py` script (a thin wrapper over `awesomepkf.run_filter`). The same script does both jobs: it **simulates and filters** when given `--N`, or **filters a previously saved file** when given `--data-filename` (the two are mutually exclusive).
 
 ### Pairwise Kalman Filter (PKF)
 
@@ -272,9 +275,9 @@ The six backward passes (all write `Xkp1_smooth` / `PXXkp1_smooth`; only `VAR` a
 | `"VAR"` | Variational / lifted | one **block-tridiagonal** solve (quadratic program in the latent trajectory); the only variant exposing `Mk_smooth` |
 
 ```python
-from prg.classes.linear_pks import Linear_PKS
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear import ModelFactoryLinear
+from awesomepkf.classes.linear_pks import Linear_PKS
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear import ModelFactoryLinear
 
 model  = ModelFactoryLinear.create("model_x1_y1_AQ_pairwise")
 params = model.get_params().copy()
@@ -289,7 +292,7 @@ results = pks.process_N_data_smoother(N=500)
 # each tuple: (k, x_true, y_obs, X_predict, X_update, X_smooth)
 ```
 
-Implementation: [`prg/classes/linear_pks.py`](prg/classes/linear_pks.py). Tests: [`prg/tests/test_linear_pks.py`](prg/tests/test_linear_pks.py) (62 tests, including PSD shrinkage, Joseph equivalence, augmented-state RTS equivalence, the BF/MBF/MF/DWY/VAR ≡ RTS equivalence, the VAR lag-one cross-covariance, and full exception/logging coverage).
+Implementation: [`awesomepkf/classes/linear_pks.py`](awesomepkf/classes/linear_pks.py). Tests: [`awesomepkf/tests/test_linear_pks.py`](awesomepkf/tests/test_linear_pks.py) (62 tests, including PSD shrinkage, Joseph equivalence, augmented-state RTS equivalence, the BF/MBF/MF/DWY/VAR ≡ RTS equivalence, the VAR lag-one cross-covariance, and full exception/logging coverage).
 
 #### Deterministic control (consigne)
 
@@ -311,7 +314,7 @@ res = Linear_PKS(param, method="VAR").process_N_data_smoother(
     N=None, data_generator=iter(sim), u=u)
 ```
 
-Tests: [`prg/tests/test_linear_pks_control.py`](prg/tests/test_linear_pks_control.py) (4 tests).
+Tests: [`awesomepkf/tests/test_linear_pks_control.py`](awesomepkf/tests/test_linear_pks_control.py) (4 tests).
 
 ---
 
@@ -319,7 +322,8 @@ Tests: [`prg/tests/test_linear_pks_control.py`](prg/tests/test_linear_pks_contro
 
 The following scripts reproduce all figures and tables from the article
 *"Non-linear extensions to Gaussian pairwise Kalman filter"*.
-Each script can be run independently from the repository root.
+They live in `experiments/paper_tsp/`, outside the installed package: run them from a clone of the
+repository, from its root (figures go to `papier_NonLinearPKF/figures/`).
 
 ### Section 4 — Simulation Results
 
@@ -331,10 +335,10 @@ Each script can be run independently from the repository root.
 | `run_paper_section4_sensitivity.py` | console output — mean ± std of MSE over 30 seeds |
 
 ```bash
-python3 -m prg.run_paper_section4
-python3 -m prg.run_paper_section4_backaction
-python3 -m prg.run_paper_section4_multip
-python3 -m prg.run_paper_section4_sensitivity
+python experiments/paper_tsp/run_paper_section4.py
+python experiments/paper_tsp/run_paper_section4_backaction.py
+python experiments/paper_tsp/run_paper_section4_multip.py
+python experiments/paper_tsp/run_paper_section4_sensitivity.py
 ```
 
 ### Section 5 — Real Data Experiment (S&P 500 Stochastic Volatility)
@@ -345,8 +349,8 @@ python3 -m prg.run_paper_section4_sensitivity
 | `run_paper_section5_enso.py` | archived ENSO experiment (Niño 3.4 / SOI), kept for reference |
 
 ```bash
-python3 -m prg.run_paper_section5       # requires: pip install yfinance
-python3 -m prg.run_paper_section5_enso  # archived version
+python experiments/paper_tsp/run_paper_section5.py       # requires: pip install yfinance
+python experiments/paper_tsp/run_paper_section5_enso.py  # archived version
 ```
 
 > **Note:** all figures are saved in `papier_NonLinearPKF/figures/`.
@@ -371,3 +375,13 @@ awesomepkf-epkf --nonlinear-model-name "model_x2_y1_pairwise" --data-filename "t
 awesomepkf-upkf --nonlinear-model-name "model_x2_y1_pairwise" --data-filename "testNL.csv" --sigma-set "wan2000"  --verbose 1 --save-history --plot
 awesomepkf-ppf  --nonlinear-model-name "model_x2_y1_pairwise" --data-filename "testNL.csv" --n-particles 300      --verbose 1 --save-history --plot
 ```
+
+---
+
+## License
+
+Copyright © 2025-2026 Stéphane Derrode.
+
+Distributed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later): you can
+redistribute it and/or modify it under the terms of the AGPL as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version. See [`LICENSE`](LICENSE).

@@ -26,7 +26,7 @@ mpl.rcParams.update({
     "ytick.labelsize": 7, "legend.fontsize": 6.6, "lines.linewidth": 1.4, "lines.markersize": 3.5})
 import matplotlib.pyplot as plt
 
-from prg.classes.linear_pks import (
+from awesomepkf.classes.linear_pks import (
     Linear_PKS_BF,
     Linear_PKS_DWY,
     Linear_PKS_MBF,
@@ -34,9 +34,9 @@ from prg.classes.linear_pks import (
     Linear_PKS_RTS,
     Linear_PKS_VAR,
 )
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear._amq import LinearAmQ
-from prg.utils.exceptions import PKFError
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
+from awesomepkf.utils.exceptions import PKFError
 
 OUT = str(Path(__file__).resolve().parents[1] / "figures"); Path(OUT).mkdir(parents=True, exist_ok=True)
 VARIANTS = {"RTS": Linear_PKS_RTS, "BF": Linear_PKS_BF, "MBF": Linear_PKS_MBF,

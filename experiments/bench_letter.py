@@ -21,11 +21,11 @@ from pathlib import Path
 import numpy as np
 from scipy.linalg import solve_discrete_lyapunov
 
-from prg import __version__ as prg_version
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.linear_pks import Linear_PKS
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear._amq import LinearAmQ
+from awesomepkf import __version__ as prg_version
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.linear_pks import Linear_PKS
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
 
 OUT = Path(__file__).resolve().parent / "bench_letter_results.json"
 METHODS = ["RTS", "BF", "MBF", "2F", "DWY", "VAR"]

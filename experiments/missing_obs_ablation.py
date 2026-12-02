@@ -29,7 +29,7 @@ both recipes return the same X posterior (= the prior); they differ in the
 JOINT they carry forward, so the damage lands on the steps AFTER each gap —
 the all-steps column is the meaningful cost.
 
-Run (with ``prg`` importable):  python experiments/missing_obs_ablation.py
+Run (with ``awesomepkf`` importable):  python experiments/missing_obs_ablation.py
 Optional flags:                 python experiments/missing_obs_ablation.py <B> <N>
 """
 from __future__ import annotations
@@ -38,10 +38,10 @@ import sys
 
 import numpy as np
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear._amq import LinearAmQ
-from prg.utils.exceptions import PKFError
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
+from awesomepkf.utils.exceptions import PKFError
 
 P_DIM, Q_DIM = 4, 2                 # couple dimensions of the CHANGELOG claim
 GAP_RATES = (0.1, 0.2, 0.3)         # "moderate gap rates"

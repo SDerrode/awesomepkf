@@ -17,7 +17,7 @@ turbine over October 2022 (586 hourly samples). Two columns are exposed:
 | `site1_202210_Month_586_norm.csv`  | same data, mean-centred and unit-variance per column | ~40 KB |
 
 Used by the `awesomepkf-fit-pkf` CLI and the real-data PKF notebook to
-illustrate the method-of-moments estimator (see `prg/learning/`).
+illustrate the method-of-moments estimator (see `awesomepkf/learning/`).
 
 The full dataset (multiple sites, monthly/yearly granularity, plus
 BuildingTemp and SeattleTemp series) is kept outside this repository — point

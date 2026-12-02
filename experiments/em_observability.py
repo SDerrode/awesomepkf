@@ -28,13 +28,13 @@ def _locate_repo_root() -> Path:
     env_root = os.environ.get("AWESOMEPKF_ROOT")
     if env_root:
         p = Path(env_root).expanduser().resolve()
-        if (p / "prg").is_dir():
+        if (p / "awesomepkf").is_dir():
             return p
     here = Path(__file__).resolve()
     for ancestor in [here.parent, *here.parents]:
-        if (ancestor / "prg" / "classes" / "linear_pks.py").exists():
+        if (ancestor / "awesomepkf" / "classes" / "linear_pks.py").exists():
             return ancestor
-        if (ancestor / "awesomePKF" / "prg" / "classes" / "linear_pks.py").exists():
+        if (ancestor / "awesomePKF" / "awesomepkf" / "classes" / "linear_pks.py").exists():
             return ancestor / "awesomePKF"
     raise RuntimeError("Cannot locate awesomePKF repo root (set AWESOMEPKF_ROOT).")
 
@@ -43,10 +43,10 @@ REPO_ROOT = _locate_repo_root()
 sys.path.insert(0, str(REPO_ROOT))
 os.chdir(REPO_ROOT)
 
-from prg.classes.linear_pkf import Linear_PKF
-from prg.classes.linear_pks import Linear_PKS_VAR
-from prg.classes.param_linear import ParamLinear
-from prg.models.linear._amq import LinearAmQ
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.linear_pks import Linear_PKS_VAR
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
 
 DX, DY, DZ = 2, 1, 3
 AYX = np.array([[0.3, 0.0]])                      # identical in both couples
