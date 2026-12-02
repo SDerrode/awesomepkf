@@ -1,7 +1,7 @@
 # Citation metadata (Citation File Format 1.2.0 — https://citation-file-format.github.io).
 # GitHub renders this as "Cite this repository"; Zenodo reads it on archive.
-# Version, release date and DOI track the latest GitHub release (v2.17.0,
-# 2026-11-29, Zenodo record 10.5281/zenodo.24644707).
+# Version, release date and DOI track the latest GitHub release (v2.18.0,
+# 2026-12-02, Zenodo record: to be filled in after the release is archived).
 cff-version: 1.2.0
 message: >-
   If you use awesomepkf in published work, please cite the software itself
@@ -19,8 +19,8 @@ authors:
     email: stephane.derrode@ec-lyon.fr
     affiliation: École Centrale de Lyon, LIRIS (CNRS UMR 5205)
     orcid: "https://orcid.org/0000-0002-2865-2057"
-version: 2.17.0
-date-released: "2026-11-29"
+version: 2.18.0
+date-released: "2026-12-02"
 license: AGPL-3.0-or-later
 repository-code: "https://github.com/SDerrode/awesomepkf"
 url: "https://pypi.org/project/awesomepkf/"
