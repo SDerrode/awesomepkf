@@ -71,8 +71,12 @@ class FilterRunner(BaseRunner):
         Sigma-point set key (UKF/UPKF only).
     n_particles : int, optional
         Particle count (PF/PPF only).
-    verbose, plot, save_history, base_dir
-        See :class:`BaseRunner`.
+    options : RunOptions, optional
+        Output-side options (``verbose``, ``plot``, ``save_history``,
+        ``base_dir``); defaults to ``RunOptions()``.
+    model_kwargs : dict, optional
+        Keyword arguments forwarded to the model factory's ``create``
+        (e.g. parameter sweeps on a parametrised model).
 
     Raises
     ------
