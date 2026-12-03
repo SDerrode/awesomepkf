@@ -353,6 +353,17 @@ python experiments/paper_tsp/run_paper_section5.py       # requires: pip install
 python experiments/paper_tsp/run_paper_section5_enso.py  # archived version
 ```
 
+### Appendix E — Complementary Pairwise Models
+
+| Script | Figures generated |
+|--------|------------------|
+| `run_paper_appendix_e.py` | `appendix_e_x2y1_state.png`, `appendix_e_x2y2_state.png` + the two tables (seed 42) and the 30-seed MSE sweeps |
+
+```bash
+python experiments/paper_tsp/run_paper_appendix_e.py             # tables, 30-seed sweeps, figures
+python experiments/paper_tsp/run_paper_appendix_e.py --no-sweep  # tables and figures only
+```
+
 > **Note:** all figures are saved in `papier_NonLinearPKF/figures/`.
 
 ---

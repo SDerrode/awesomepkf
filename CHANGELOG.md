@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **`experiments/paper_tsp/run_paper_appendix_e.py`**: reproduces Appendix E of the TSP paper (models
+  `model_x2_y1_pairwise` and `model_x2_y2_pairwise`: tables at seed 42, 30-seed MSE sweeps, state figures).
+  The manuscript referred to a `prg.run_paper_appendix_e` module that was never committed.
+
 ## [2.18.0] - 2026-12-02
 
 Packaging release: no change in results (full test suite unchanged, Table III of the TSP paper reproduced
