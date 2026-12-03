@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`experiments/paper_tsp/run_paper_appendix_e.py`**: reproduces Appendix E of the TSP paper (models
   `model_x2_y1_pairwise` and `model_x2_y2_pairwise`: tables at seed 42, 30-seed MSE sweeps, state figures).
   The manuscript referred to a `prg.run_paper_appendix_e` module that was never committed.
+- **Documentation site** (MkDocs Material + mkdocstrings, sources in `apidoc/`, `mkdocs.yml`): installation,
+  quick start, filters and smoothers, learning, a model catalogue and a CLI reference both generated at build
+  time from the code (`tools/mkdocs_hooks.py`), tutorials, paper reproduction, API reference, citation.
+  New `docs` extra; `.github/workflows/docs.yml` builds it in strict mode on every push and deploys it to
+  GitHub Pages on a published release (once the repository variable `PAGES_ENABLED` is `true`) or by hand.
+
+### Changed
+- README shortened: the details now live on the documentation site, which it links to.
+
+### Fixed
+- `FilterRunner` docstring documented `verbose`, `plot`, `save_history`, `base_dir` instead of the
+  `options` (`RunOptions`) and `model_kwargs` arguments.
 
 ## [2.18.0] - 2026-12-02
 
