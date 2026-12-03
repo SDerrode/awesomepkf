@@ -69,6 +69,13 @@ notebooks = [
     "nbmake>=1.5",
     "ipykernel>=6.0",
 ]
+docs = [
+    # Documentation site (mkdocs.yml): `pip install -e ".[docs]"`, then `mkdocs serve`.
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.26",
+    "ruff",   # lets mkdocstrings format the API signatures
+]
 all = [
     "torch>=2.0",
     "PyQt6>=6.6",
@@ -92,6 +99,7 @@ awesomepkf-fit-pkf     = "awesomepkf.run_learn_pmm:main"
 
 [project.urls]
 Homepage   = "https://github.com/SDerrode/awesomepkf"
+Documentation = "https://sderrode.github.io/awesomepkf/"
 Repository = "https://github.com/SDerrode/awesomepkf"
 Issues     = "https://github.com/SDerrode/awesomepkf/issues"
 Changelog  = "https://github.com/SDerrode/awesomepkf/blob/main/CHANGELOG.md"
