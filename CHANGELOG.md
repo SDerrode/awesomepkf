@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README shortened: the details now live on the documentation site, which it links to.
 
 ### Fixed
+- `LinearSigma.latex_model()` raised `AttributeError` (no `mQ`) for the three `*_Sigma_pairwise` models:
+  `LinearSigma` now sets `mQ = Q1 - A Q2ᵀ`, the joint noise covariance `ParamLinear` already derived from
+  `(sxx, syy, a, b, c, d, e)`. Filtering results are unchanged (filters read `mQ` from `ParamLinear`).
 - `FilterRunner` docstring documented `verbose`, `plot`, `save_history`, `base_dir` instead of the
   `options` (`RunOptions`) and `model_kwargs` arguments.
 

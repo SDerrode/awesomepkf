@@ -37,28 +37,10 @@ def _kind(params: dict) -> str:
     return "classical (Markov in X alone)"
 
 
-def _bmatrix(m) -> str:
-    import numpy as np
-
-    rows = np.atleast_2d(np.asarray(m, dtype=float))
-    body = r" \\ ".join(" & ".join(f"{v:.4g}" for v in row) for row in rows)
-    return rf"\begin{{bmatrix}} {body} \end{{bmatrix}}"
-
-
-def _sigma_latex(model) -> str:
-    """Covariance (Sigma) parametrisation of a linear pairwise model, and the transition it induces."""
-    lines = [rf"\Sigma^{{xx}} &= {_bmatrix(model.sxx)}, \quad \Sigma^{{yy}} = {_bmatrix(model.syy)} \\[6pt]"]
-    lines += [rf"{k} &= {_bmatrix(getattr(model, k))} \\[6pt]" for k in "abcde"]
-    lines.append(rf"\mathbf{{A}} &= {_bmatrix(model.A)}")
-    return "\\begin{aligned}\n" + "\n".join(lines) + "\n\\end{aligned}"
-
-
 def _latex(model) -> str:
     try:
         tex = model.latex_model()
     except Exception as exc:  # the page must still build if one model cannot render
-        if all(hasattr(model, k) for k in ("sxx", "syy", "a", "b", "c", "d", "e", "A")):
-            return f"$$\n{_sigma_latex(model)}\n$$"
         return f"*Equations unavailable ({type(exc).__name__}).*"
     # `align` is a top-level environment; MathJax needs `aligned` inside a $$ block.
     tex = tex.replace(r"\begin{align}", r"\begin{aligned}").replace(r"\end{align}", r"\end{aligned}")

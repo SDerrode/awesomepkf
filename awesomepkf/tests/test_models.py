@@ -51,6 +51,28 @@ class TestLinearModels:
         m = ModelFactoryLinear.create("model_x1_y1_AQ_classic")
         assert m.pairwiseModel is False
 
+    @pytest.mark.parametrize("model_name", ModelFactoryLinear.list_models())
+    def test_latex_model(self, model_name):
+        # LinearSigma used to lack mQ, so latex_model() raised AttributeError.
+        tex = ModelFactoryLinear.create(model_name).latex_model()
+        assert r"\mathcal{Q}" in tex
+
+    @pytest.mark.parametrize("model_name", [
+        "model_x1_y1_Sigma_pairwise",
+        "model_x2_y2_Sigma_pairwise",
+        "model_x3_y1_Sigma_pairwise",
+    ])
+    def test_sigma_mQ_matches_param(self, model_name):
+        # The model's mQ is the joint noise covariance ParamLinear derives from (sxx, syy, a..e).
+        from awesomepkf.classes.param_linear import ParamLinear
+
+        m = ModelFactoryLinear.create(model_name)
+        p = m.get_params().copy()
+        dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
+        param = ParamLinear(0, dim_x, dim_y, **p)
+        np.testing.assert_allclose(m.mQ, param.mQ, atol=1e-12)
+        assert np.linalg.eigvalsh((m.mQ + m.mQ.T) / 2).min() > 0
+
 
 class TestNonlinearModels:
 

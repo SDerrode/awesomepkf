@@ -68,6 +68,9 @@ class LinearSigma(BaseModelLinear):
             )
 
         self.B = np.eye(self.A.shape[0])
+        # Joint noise covariance implied by the Sigma parametrisation, as in
+        # ParamLinear._update_A_B_mQ_from_Sigma (needed by latex_model()).
+        self.mQ = Q1 - self.A @ Q2.T
 
         if __debug__:
             for name, arr in [("sxx", self.sxx), ("syy", self.syy), ("Q1", Q1)]:
