@@ -19,7 +19,7 @@ Archived on Zenodo, with two kinds of DOI:
 @software{derrode_awesomepkf,
   author    = {Derrode, Stéphane},
   title     = {awesomepkf: pairwise Kalman filters and smoothers},
-  version   = {2.18.0},
+  version   = {2.18.1},
   year      = {2026},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.24740361},

@@ -19,8 +19,8 @@ authors:
     email: stephane.derrode@ec-lyon.fr
     affiliation: École Centrale de Lyon, LIRIS (CNRS UMR 5205)
     orcid: "https://orcid.org/0000-0002-2865-2057"
-version: 2.18.0
-date-released: "2026-12-02"
+version: 2.18.1
+date-released: "2026-12-04"
 license: AGPL-3.0-or-later
 repository-code: "https://github.com/SDerrode/awesomepkf"
 url: "https://pypi.org/project/awesomepkf/"

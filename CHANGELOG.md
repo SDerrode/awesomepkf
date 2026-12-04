@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [2.18.1] - 2026-12-04
+
+Documentation and maintenance release: no change in filtering or smoothing results.
 
 ### Added
 - **`experiments/paper_tsp/run_paper_appendix_e.py`**: reproduces Appendix E of the TSP paper (models
@@ -20,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GitHub Pages on a published release (once the repository variable `PAGES_ENABLED` is `true`) or by hand.
 
 ### Changed
+- CI tests Python 3.13 and 3.14 as well (3.10 to 3.14, as declared in the classifiers).
 - README shortened: the details now live on the documentation site, which it links to.
 
 ### Fixed
