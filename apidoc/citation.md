@@ -12,7 +12,7 @@ Archived on Zenodo, with two kinds of DOI:
 - **concept DOI**, always resolving to the latest version:
   [10.5281/zenodo.23081320](https://doi.org/10.5281/zenodo.23081320);
 - **version DOI** of 2.18.0:
-  [10.5281/zenodo.24740361](https://doi.org/10.5281/zenodo.24740361) — cite the version you
+  [10.5281/zenodo.24823263](https://doi.org/10.5281/zenodo.24823263) — cite the version you
   actually used.
 
 ```bibtex
@@ -22,7 +22,7 @@ Archived on Zenodo, with two kinds of DOI:
   version   = {2.18.1},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.24740361},
+  doi       = {10.5281/zenodo.24823263},
   url       = {https://github.com/SDerrode/awesomepkf}
 }
 ```
