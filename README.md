@@ -99,6 +99,34 @@ package: [`experiments/paper_tsp/`](experiments/paper_tsp/) for the nonlinear-ex
 / testing works. See [`experiments/README.md`](experiments/README.md) and the
 [documentation](https://sderrode.github.io/awesomepkf/reproducibility/).
 
+The simulation experiments of Section 4 and the experiment of the smoothing letter can also be rerun from an
+AI agent through [markov-ts](https://github.com/SDerrode/markov-ts) (`pkf_reproduce_tsp`, `pkf_reproduce_spl`).
+
+---
+
+## Use with an AI agent
+
+[markov-ts](https://github.com/SDerrode/markov-ts) is an MCP server that lets an AI agent (Claude, or any MCP
+client) drive awesomePKF in natural language: simulate a pairwise model, compare filters over several seeds,
+smooth, test for measurement back-action, and reproduce the experiments of the papers, with figures.
+
+```bash
+pip install "markov-ts[pkf]"
+claude mcp add markov-ts -- markov-ts
+```
+
+With Claude Code, also copy [`CLAUDE.md`](https://github.com/SDerrode/markov-ts/blob/main/examples/CLAUDE.md)
+into the folder you work from, so that questions on the papers go to markov-ts rather than to local files or
+the web.
+
+Example questions:
+
+- *"Compare EPKF, UPKF and PPF on the Lotka-Volterra pairwise model over 5 seeds."*
+- *"Is there a back-action of the observation on the state in this series?"*
+- *"Reproduce the back-action experiment (coupling b) of the TSP paper."*
+
+See the [markov-ts README](https://github.com/SDerrode/markov-ts#readme) for the full list of capabilities.
+
 ---
 
 ## Citation
