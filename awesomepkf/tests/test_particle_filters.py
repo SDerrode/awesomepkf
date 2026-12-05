@@ -188,3 +188,65 @@ class TestUKFFilter:
         ukf = NonLinear_UKF(param_nl_classic_x1y1, sigmaSet="wan2000", sKey=SEED)
         results = list(ukf.process_filter(N=N_SHORT))
         assert len(results) == N_SHORT + 1
+
+
+class TestPPFAdditiveNoiseCheck:
+    """The PPF (and the PPS built on it) assume ``g(z, w) = g(z, 0) + w``. A
+    model that violates it still runs, but a warning must say that the output
+    is not the particle filter of that model."""
+
+    LOGGER = "awesomepkf.classes.nonlinear_ppf"
+
+    @staticmethod
+    def _run(param, caplog):
+        import logging
+
+        ppf = NonLinear_PPF(param, n_particles=N_PARTICLES, sKey=SEED)
+        with caplog.at_level(logging.WARNING, logger=TestPPFAdditiveNoiseCheck.LOGGER):
+            ppf.process_N_data(N=5)
+        warned = any("additively" in r.getMessage() for r in caplog.records)
+        return ppf, warned
+
+    def test_additive_pairwise_model_is_silent(self, param_nl_x2y1, caplog):
+        ppf, warned = self._run(param_nl_x2y1, caplog)
+        assert ppf.additive_noise is True
+        assert not warned
+
+    def test_linear_pairwise_model_is_silent(self, param_x1y1, caplog):
+        ppf, warned = self._run(param_x1y1, caplog)
+        assert ppf.additive_noise is True
+        assert not warned
+
+    def test_multiplicative_noise_warns(self, caplog):
+        from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+        from awesomepkf.tests.conftest import make_param_nonlinear
+
+        param = make_param_nonlinear(ModelFactoryNonLinear.create("model_x1_y1_multiplicative"))
+        ppf, warned = self._run(param, caplog)
+        assert ppf.additive_noise is False
+        assert warned
+
+    def test_classical_embedding_warns(self, param_nl_classic_x1y1, caplog):
+        """Pairwise embedding of a classical model: y' = h(f(x) + t) + u, the
+        state noise t enters the observation through h."""
+        ppf, warned = self._run(param_nl_classic_x1y1, caplog)
+        assert ppf.additive_noise is False
+        assert warned
+
+    def test_warning_is_logged_once(self, param_nl_classic_x1y1, caplog):
+        import logging
+
+        ppf = NonLinear_PPF(param_nl_classic_x1y1, n_particles=N_PARTICLES, sKey=SEED)
+        with caplog.at_level(logging.WARNING, logger=self.LOGGER):
+            ppf.process_N_data(N=5)
+            ppf.process_N_data(N=5)
+        assert sum("additively" in r.getMessage() for r in caplog.records) == 1
+
+    def test_check_does_not_change_the_random_stream(self, param_nl_x2y1):
+        """Same seed, same output as a filter whose check was skipped."""
+        ref = NonLinear_PPF(param_nl_x2y1, n_particles=N_PARTICLES, sKey=SEED)
+        ref._additive_noise_checked = True          # skip the check
+        out_ref = ref.process_N_data(N=N_SHORT)
+        out = NonLinear_PPF(param_nl_x2y1, n_particles=N_PARTICLES, sKey=SEED).process_N_data(N=N_SHORT)
+        for a, b in zip(out_ref, out, strict=True):
+            assert np.array_equal(a[4], b[4])

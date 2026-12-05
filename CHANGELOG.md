@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- `NonLinear_PPF` (and `NonLinear_PPS`, built on it) now check numerically, when the filter starts,
+  that the noise is additive with identity input, `g(z, w) = g(z, 0) + w`. The proposal, the weights
+  and the FFBSm backward kernel are closed-form only in that case. When the check fails
+  (multiplicative or state-dependent noise as in `model_x1_y1_multiplicative` and
+  `model_x1_y1_LotkaVolterra_pairwise`, noise entering through a nonlinearity as in the pairwise
+  embedding of the "classic" models, or a linear model with `B != I`), the filter still runs — no
+  result changes — but a warning says that the output is not the particle filter/smoother of the
+  model, and the new attribute `additive_noise` is `False` (`True` when the check passes, `None`
+  if `g` could not be evaluated). The check uses a private random generator: the filter's random
+  stream is unchanged.
+- Tests `TestPPFAdditiveNoiseCheck` in `awesomepkf/tests/test_particle_filters.py`.
+
+---
+
 ## [2.18.1] - 2026-12-04
 
 Documentation and maintenance release: no change in filtering or smoothing results.

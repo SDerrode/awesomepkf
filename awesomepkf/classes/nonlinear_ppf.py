@@ -34,6 +34,11 @@ class NonLinear_PPF(_BaseParticleFilter):
     noise, with optional support for correlated noises (M ≠ 0) via the joint
     covariance matrix ``mQ``.
 
+    The noise must be additive with identity input, ``g(z, w) = g(z, 0) + w``:
+    the proposal and the weights are closed-form only in that case. This is
+    checked numerically when the filter starts; otherwise a warning is logged
+    and :attr:`additive_noise` is ``False`` (see :meth:`_check_additive_noise`).
+
     The state model considered is:
 
     .. math::
@@ -135,6 +140,61 @@ class NonLinear_PPF(_BaseParticleFilter):
             "log_norm_const": -0.5
             * (self.dim_y * np.log(2 * np.pi) + np.linalg.slogdet(R)[1]),
         }
+
+        self._check_additive_noise()
+
+    def _check_additive_noise(self) -> None:
+        """Warn (once per instance) if the noise is not additive with identity input.
+
+        The PPF proposal ``p(x_{n+1} | x_n, y_n, y_{n+1})``, its weights
+        ``p(y_{n+1} | z_n)`` and the PPS backward kernel are closed-form only for
+        ``g(z, w) = g(z, 0) + w`` with ``w ~ N(0, mQ)``. This is tested numerically
+        at a few points around the prior mean. When it fails (multiplicative or
+        state-dependent noise, noise entering through a nonlinearity as in the
+        pairwise embedding of a classical model ``y = h(f(x) + t) + u``, or a
+        linear model with ``B != I``), the filter still runs but is **not** the
+        particle filter of the model: a warning is logged and
+        :attr:`additive_noise` is set to ``False``.
+
+        The check draws from a private generator, so it does not change the
+        filter's random stream. If ``g`` cannot be evaluated at the test points,
+        :attr:`additive_noise` is left to ``None`` (unknown) and nothing is logged.
+        """
+        if getattr(self, "_additive_noise_checked", False):
+            return
+        self._additive_noise_checked = True
+        self.additive_noise: bool | None = None
+
+        rng = np.random.default_rng(0)
+        d = self.dim_xy
+        mz0 = np.asarray(self.param.mz0, dtype=float).reshape(d, 1)
+        sd_z = np.sqrt(np.abs(np.diag(np.asarray(self.param.Pz0, dtype=float)))).reshape(d, 1)
+        sd_w = np.sqrt(np.abs(np.diag(np.asarray(self.param.mQ, dtype=float)))).reshape(d, 1)
+        zero_w = np.zeros((d, 1))
+        worst = 0.0
+        try:
+            for _ in range(6):
+                z = mz0 + 0.5 * sd_z * rng.standard_normal((d, 1))
+                w = sd_w * rng.standard_normal((d, 1))
+                gap = self.param.g(z, w, self.dt) - self.param.g(z, zero_w, self.dt) - w
+                scale = 1.0 + float(np.abs(w).max())
+                worst = max(worst, float(np.abs(gap).max()) / scale)
+        except Exception:  # g not evaluable at the test points: additivity unknown
+            return
+        if not np.isfinite(worst):
+            return
+
+        self.additive_noise = worst <= 1e-9
+        if not self.additive_noise:
+            logger.warning(
+                "%s: the noise does not enter the model additively with identity "
+                "input (g(z, w) != g(z, 0) + w, relative gap %.1e). The proposal, "
+                "the weights and the smoothing kernel assume additive Gaussian noise "
+                "of covariance mQ: the output is not the particle filter/smoother of "
+                "this model.",
+                self.__class__.__name__,
+                worst,
+            )
 
     def process_filter(
         self,
