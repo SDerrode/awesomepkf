@@ -66,10 +66,7 @@ def _param(A: np.ndarray, Q: np.ndarray, dx: int, dy: int) -> ParamLinear:
     dz = dx + dy
     m = LinearAmQ(dx, dy, A=A, mQ=_pd(Q), mz0=np.zeros((dz, 1)),
                   Pz0=np.eye(dz), pairwiseModel=True)
-    p = m.get_params().copy()
-    p.pop("dim_x")
-    p.pop("dim_y")
-    return ParamLinear(0, dx, dy, **p)
+    return ParamLinear.from_model(m)
 
 
 def _best_classical(A: np.ndarray, Q: np.ndarray, dx: int, dy: int) -> ParamLinear:

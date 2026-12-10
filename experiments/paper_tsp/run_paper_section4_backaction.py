@@ -43,9 +43,7 @@ B_VALUES = np.array([0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0])
 
 
 def _make_param(model):
-    p = model.get_params().copy()
-    dx, dy = p.pop("dim_x"), p.pop("dim_y")
-    return ParamNonLinear(0, dx, dy, **p)
+    return ParamNonLinear.from_model(model)
 
 
 def _run(filt, N, data_gen=None):

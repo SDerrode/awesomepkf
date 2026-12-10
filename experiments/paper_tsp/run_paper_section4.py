@@ -58,14 +58,10 @@ def _build_param(model_name: str):
     """Instantiate model + ParamNonLinear (or ParamLinear for augmented)."""
     if model_name in ModelFactoryNonLinear.list_models():
         model = ModelFactoryNonLinear.create(model_name)
-        p = model.get_params().copy()
-        dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
-        param = ParamNonLinear(0, dim_x, dim_y, **p)
+        param = ParamNonLinear.from_model(model)
     elif model_name in ModelFactoryLinear.list_models():
         model = ModelFactoryLinear.create(model_name)
-        p = model.get_params().copy()
-        dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
-        param = ParamLinear(0, dim_x, dim_y, **p)
+        param = ParamLinear.from_model(model)
     else:
         raise ValueError(f"Unknown model: {model_name!r}")
     return model, param

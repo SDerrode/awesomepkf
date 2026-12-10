@@ -29,9 +29,7 @@ SEEDS       = list(range(30))
 
 def _build_param():
     model = ModelFactoryNonLinear.create("model_x1_y1_pairwise")
-    p = model.get_params().copy()
-    dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
-    return ParamNonLinear(0, dim_x, dim_y, **p)
+    return ParamNonLinear.from_model(model)
 
 def _run_filter(filt, N, data_gen=None):
     x_true_list, x_hat_list, P_list, i_list, S_list = [], [], [], [], []

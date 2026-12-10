@@ -75,10 +75,7 @@ def make_param(A, Q, dim_x, dim_y):
     Q = np.asarray(Q, float)
     model = LinearAmQ(dim_x, dim_y, A=A, mQ=0.5 * (Q + Q.T) + 1e-9 * np.eye(dz),
                       mz0=np.zeros((dz, 1)), Pz0=np.eye(dz), pairwiseModel=True)
-    kw = model.get_params().copy()
-    kw.pop("dim_x")
-    kw.pop("dim_y")
-    return ParamLinear(0, dim_x, dim_y, **kw)
+    return ParamLinear.from_model(model)
 
 
 def y_loglik(Y, A, Q, p, q):

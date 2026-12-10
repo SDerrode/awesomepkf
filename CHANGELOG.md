@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameter object straight from a model instance, replacing the `get_params()` / `pop("dim_x")` /
   `pop("dim_y")` boilerplate. Scripts outside the test suite no longer need to import the test helpers
   `make_param_linear` / `make_param_nonlinear` from `awesomepkf.tests.conftest`; those helpers remain, as
-  thin wrappers, for the tests.
+  thin wrappers, for the tests. The scripts of `experiments/` (including `paper_tsp/`) use it wherever they
+  built the parameters unchanged from the model; the few that modify them first keep the explicit form.
 - `NonLinear_PPF` (and `NonLinear_PPS`, built on it) now check numerically, when the filter starts,
   that the noise is additive with identity input, `g(z, w) = g(z, 0) + w`. The proposal, the weights
   and the FFBSm backward kernel are closed-form only in that case. When the check fails

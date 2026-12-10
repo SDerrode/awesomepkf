@@ -52,8 +52,7 @@ MQ_R2 = np.array([[0.05, 0.01, 0.0], [0.01, 0.05, 0.0], [0.0, 0.0, 0.03]])
 
 def _param(A, mQ):
     m = LinearAmQ(2, 1, A=A, mQ=mQ, mz0=np.zeros((3, 1)), Pz0=PZ0.copy(), pairwiseModel=True)
-    p = m.get_params().copy(); p.pop("dim_x"); p.pop("dim_y")
-    return ParamLinear(0, 2, 1, **p)
+    return ParamLinear.from_model(m)
 
 
 def _cond_sigma(A, mQ, N):
@@ -128,8 +127,7 @@ def main():
         try:
             m = LinearAmQ(2, 2, A=A3, mQ=e * B3, mz0=np.zeros((4, 1)),
                           Pz0=np.eye(4) * 0.1, pairwiseModel=True)
-            pr = m.get_params().copy(); pr.pop("dim_x"); pr.pop("dim_y")
-            f = Linear_PKS_RTS(ParamLinear(0, 2, 2, **pr), sKey=1)
+            f = Linear_PKS_RTS(ParamLinear.from_model(m), sKey=1)
             f.process_N_data_smoother(N=400)
             cP = cS = 0.0
             for rec in f.history:

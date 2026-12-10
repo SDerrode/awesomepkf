@@ -628,10 +628,7 @@ def build_model(regime, q, value, gen=None, model_id=None):
 def make_param(model, q):
     m = LinearAmQ(P, q, A=model["A"], mQ=model["R"], mz0=np.zeros((P + q, 1)),
                   Pz0=model["Pz0"], pairwiseModel=True)
-    pp = m.get_params().copy()
-    pp.pop("dim_x")
-    pp.pop("dim_y")
-    return ParamLinear(0, P, q, **pp)
+    return ParamLinear.from_model(m)
 
 
 def simulate(model, q, seed, n_steps=N):

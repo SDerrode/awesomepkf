@@ -1259,10 +1259,7 @@ def mc_validate(At, Rt, p, q, N, models: dict, exact: dict, seeds: int) -> dict:
         d = p + q
         m = LinearAmQ(p, q, A=np.array(A, float), mQ=np.array(R, float),
                       mz0=np.zeros((d, 1)), Pz0=np.eye(d), pairwiseModel=True)
-        pr = m.get_params().copy()
-        pr.pop("dim_x")
-        pr.pop("dim_y")
-        return ParamLinear(0, p, q, **pr)
+        return ParamLinear.from_model(m)
 
     p_true = param(At, Rt)
     params = {name: param(*AR) for name, AR in models.items()}

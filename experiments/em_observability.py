@@ -66,10 +66,7 @@ def _A(axx, axy, ayy):
 def _param(A):
     m = LinearAmQ(DX, DY, A=A, mQ=0.5 * (QT + QT.T) + 1e-9 * np.eye(DZ),
                   mz0=np.zeros((DZ, 1)), Pz0=np.eye(DZ), pairwiseModel=True)
-    p = m.get_params().copy()
-    p.pop("dim_x")
-    p.pop("dim_y")
-    return ParamLinear(0, DX, DY, **p)
+    return ParamLinear.from_model(m)
 
 
 def _obs_rank(axx):

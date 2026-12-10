@@ -46,10 +46,7 @@ def random_param(p, q, seed=0):
     P0 = solve_discrete_lyapunov(A, R)
     m = LinearAmQ(p, q, A=A, mQ=R, mz0=np.zeros((d, 1)), Pz0=0.5 * (P0 + P0.T),
                   pairwiseModel=True)
-    pp = m.get_params().copy()
-    pp.pop("dim_x")
-    pp.pop("dim_y")
-    return ParamLinear(0, p, q, **pp)
+    return ParamLinear.from_model(m)
 
 
 def time_method(param, sim, method):

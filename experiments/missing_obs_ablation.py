@@ -63,10 +63,7 @@ def _random_param(rng: np.random.Generator) -> ParamLinear:
     Q = _pd(G @ G.T)
     m = LinearAmQ(P_DIM, Q_DIM, A=A, mQ=Q, mz0=np.zeros((d, 1)),
                   Pz0=np.eye(d), pairwiseModel=True)
-    p = m.get_params().copy()
-    p.pop("dim_x")
-    p.pop("dim_y")
-    return ParamLinear(0, P_DIM, Q_DIM, **p)
+    return ParamLinear.from_model(m)
 
 
 def _gapped(records, gaps):

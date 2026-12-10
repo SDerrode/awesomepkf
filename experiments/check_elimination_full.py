@@ -455,8 +455,7 @@ def library_checks(case: dict, own: dict, L: dict) -> tuple[dict, dict]:
     LP = L["LP"]
     m = L["LinearAmQ"](p, q, A=case["A"][1], mQ=case["R"][1], mz0=case["m0"].reshape(d, 1),
                        Pz0=case["P0"], pairwiseModel=True)
-    prm = m.get_params().copy(); prm.pop("dim_x"); prm.pop("dim_y")
-    param = L["ParamLinear"](0, p, q, **prm)
+    param = L["ParamLinear"].from_model(m)
     data = [(k, case["x"][k].reshape(p, 1), case["y"][k].reshape(q, 1)) for k in range(N + 1)]
     xs, Ps, xf, Pf = own["xs"], own["Ps"], own["xf"], own["Pf"]
     res, info = {}, {}

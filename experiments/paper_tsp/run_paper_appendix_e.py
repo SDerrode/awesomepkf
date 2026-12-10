@@ -53,9 +53,7 @@ from awesomepkf.utils.metrics import compute_errors
 
 def _build_param(model_name: str) -> ParamNonLinear:
     model = ModelFactoryNonLinear.create(model_name)
-    p = model.get_params().copy()
-    dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
-    return ParamNonLinear(0, dim_x, dim_y, **p)
+    return ParamNonLinear.from_model(model)
 
 
 def _run(filt, data=None, with_nis=True):
