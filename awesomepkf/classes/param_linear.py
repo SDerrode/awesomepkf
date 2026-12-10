@@ -39,6 +39,17 @@ class ParamLinear:
     the parameters *before* creating a filter or smoother.
     """
 
+    @classmethod
+    def from_model(cls, model, verbose: int = 0) -> "ParamLinear":
+        """Build the parameters of a linear model instance (e.g. from ``ModelFactoryLinear.create``).
+
+        Shorthand for ``ParamLinear(verbose, dim_x, dim_y, **params)`` with ``params = model.get_params()``
+        stripped of ``dim_x`` and ``dim_y``. The model itself is left unchanged.
+        """
+        params = dict(model.get_params())
+        dim_x, dim_y = params.pop("dim_x"), params.pop("dim_y")
+        return cls(verbose, dim_x, dim_y, **params)
+
     def __init__(self, verbose: int, dim_x: int, dim_y: int, **kwargs) -> None:
         """
         Initialises the linear PKF filter parameters.

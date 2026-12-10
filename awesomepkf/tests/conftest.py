@@ -13,19 +13,13 @@ N_CALIB = 500
 
 
 def make_param_linear(model, verbose=0):
-    """Build a ParamLinear from a linear model instance."""
-    params = model.get_params().copy()
-    dim_x = params.pop("dim_x")
-    dim_y = params.pop("dim_y")
-    return ParamLinear(verbose, dim_x, dim_y, **params)
+    """Build a ParamLinear from a linear model instance (kept for the tests; use ParamLinear.from_model)."""
+    return ParamLinear.from_model(model, verbose)
 
 
 def make_param_nonlinear(model, verbose=0):
-    """Build a ParamNonLinear from a nonlinear model instance."""
-    params = model.get_params().copy()
-    dim_x = params.pop("dim_x")
-    dim_y = params.pop("dim_y")
-    return ParamNonLinear(verbose, dim_x, dim_y, **params)
+    """Build a ParamNonLinear from a nonlinear model instance (kept for the tests; use ParamNonLinear.from_model)."""
+    return ParamNonLinear.from_model(model, verbose)
 
 
 @pytest.fixture(scope="session")

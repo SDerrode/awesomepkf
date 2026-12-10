@@ -24,9 +24,7 @@ Example
 >>> from awesomepkf import Linear_PKF, ParamLinear
 >>> from awesomepkf.models.linear import ModelFactoryLinear
 >>> model = ModelFactoryLinear.create("model_x1_y1_AQ_pairwise")
->>> params = model.get_params()
->>> dim_x, dim_y = params.pop("dim_x"), params.pop("dim_y")
->>> param = ParamLinear(0, dim_x, dim_y, **params)
+>>> param = ParamLinear.from_model(model)
 >>> pkf = Linear_PKF(param, sKey=42)
 >>> results = pkf.process_N_data(N=100)
 """
