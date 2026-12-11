@@ -63,6 +63,16 @@ jobs:
           pytest --nbmake notebooks/
           --nbmake-kernel=python3
           --nbmake-timeout=600
+      - name: Import every experiments script
+        # Catches scripts broken by a library change (renamed function, missing import).
+        # shortcut: import only, not a run; three scripts compute at import (~20 s each).
+        env:
+          MPLBACKEND: Agg
+        run: |
+          for f in experiments/*.py experiments/paper_tsp/*.py; do
+            python -c "import sys; sys.path.insert(0, '$(dirname "$f")'); import $(basename "$f" .py)" > /dev/null \
+              || { echo "::error file=$f::import failed"; exit 1; }
+          done
 
   build:
     name: Build wheel

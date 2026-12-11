@@ -59,7 +59,6 @@ def _locate_repo_root() -> Path:
 
 REPO_ROOT = _locate_repo_root()
 sys.path.insert(0, str(REPO_ROOT))
-os.chdir(REPO_ROOT)
 
 from awesomepkf.classes.linear_pkf import Linear_PKF
 from awesomepkf.classes.param_linear import ParamLinear

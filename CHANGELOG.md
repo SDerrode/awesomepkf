@@ -173,6 +173,9 @@ Results change for the cases below; each fix comes with a test that failed befor
   - `conditioning_exact.py` finds the failing library frame again after the `prg` → `awesomepkf`
     rename, and it asserts that the functions it replaces still exist.
   - `experiments/README.md`: corrected the confidence interval, the durations and the figure paths.
+  - `em_identification`, `em_observability` and `lrt_vector` no longer change the caller's working
+    directory when imported.
+  - CI imports every `experiments/` script, so a library change that breaks one fails the build.
 - `model_x1_y1_Gordon_classic` is renamed `model_x1_y1_GordonTI_classic`. Its forcing `8 cos(1.2 k)` is
   frozen at `k = dt`, so it is a time-invariant variant of the Gordon et al. (1993) benchmark, not the
   benchmark itself. The old name still works with a `DeprecationWarning` and is no longer listed.
