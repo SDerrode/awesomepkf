@@ -178,13 +178,18 @@ def estimate_pmm_params(
     Raises
     ------
     ParamError
-        If the data has fewer than two columns or fewer than three rows.
+        If the data has fewer than two columns or fewer than three rows, holds
+        NaN / Inf, or has a constant column (with ``standardise=True``).
     NumericalError
         If the empirical covariance cannot be computed.
     """
     arr = _extract_xy(data, x_col, y_col)
     if arr.shape[0] < 3:
         raise ParamError(f"At least 3 time steps are required, got {arr.shape[0]}.")
+    if not np.all(np.isfinite(arr)):
+        raise ParamError("The X and Y columns contain NaN or Inf: remove or fill them first.")
+    if standardise and np.any(arr.std(axis=0) == 0.0):
+        raise ParamError("A constant column has no variance: it cannot be standardised.")
 
     if standardise:
         arr = (arr - arr.mean(axis=0)) / arr.std(axis=0, ddof=1)

@@ -102,3 +102,19 @@ def test_rejects_bad_Q_init() -> None:
     sim = Linear_PKF(param, sKey=SEED).simulate_N_data(50)
     with pytest.raises(ParamError):
         estimate_noise_em(param, sim, Q_init=np.eye(3))  # wrong shape
+
+
+def test_default_init_is_the_effective_noise():
+    """Q_init defaulted to mQ, which is not the process covariance when B != I."""
+    from awesomepkf.classes.linear_pkf import Linear_PKF
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.learning import estimate_noise_em
+    from awesomepkf.models.linear import ModelFactoryLinear
+
+    p = ParamLinear.from_model(ModelFactoryLinear.create("model_x1_y1_AQ_classic"))
+    sim = Linear_PKF(p, sKey=3).simulate_N_data(300)
+    Q_true = p.B @ p.mQ @ p.B.T
+    default = estimate_noise_em(p, sim, max_iter=1)
+    explicit = estimate_noise_em(p, sim, Q_init=Q_true, max_iter=1)
+    assert default.loglik[0] == pytest.approx(explicit.loglik[0], rel=1e-12)
+    np.testing.assert_allclose(default.Q, explicit.Q, rtol=1e-12)

@@ -33,8 +33,8 @@ Pairwise couple ``Z = (X, Y)`` with ``X`` hidden, ``Y`` observed::
 
     Z_{n+1} = A Z_n + W_n,    W_n ~ N(0, Q),    Z = [X; Y]
 
-with ``A = [[A_xx, A_xy], [A_yx, A_yy]]``. We take ``B = I`` so ``Q`` is the
-effective process covariance (the ``*_AQ_pairwise`` models).
+with ``A = [[A_xx, A_xy], [A_yx, A_yy]]``. ``Q`` is the effective process
+covariance ``B mQ B^T`` of the input ``param``; the E-step model uses ``B = I``.
 
 E-step
 ------
@@ -91,8 +91,11 @@ from scipy.stats import chi2
 
 from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
-from awesomepkf.learning.em_partial_noise import _gaussian_loglik
-from awesomepkf.models.linear._amq import LinearAmQ
+from awesomepkf.learning.em_partial_noise import (
+    _effective_Q_of,
+    _gaussian_loglik,
+    _linear_param,
+)
 from awesomepkf.utils.exceptions import NumericalError, ParamError
 
 __all__ = [
@@ -159,27 +162,6 @@ class BackActionLRT:
     loglik_free: float
     loglik_restricted: float
     A_xy: np.ndarray
-
-
-def _linear_param(dim_x, dim_y, A, Q, mz0, Pz0) -> ParamLinear:
-    """Rebuild a consistent linear pairwise ``ParamLinear`` from ``A`` and ``Q``.
-
-    The transition must be injected through :class:`LinearAmQ` (which regenerates
-    the model's transition callables from ``A``), not by overwriting the ``A``
-    attribute of an existing param: the forward filter uses the callables while the
-    variational smoother reads the matrix, so a partial override desynchronises
-    them and freezes the observed-data log-likelihood.
-    """
-    model = LinearAmQ(
-        dim_x, dim_y,
-        A=np.asarray(A, dtype=float),
-        mQ=_effective_Q(Q),
-        mz0=mz0, Pz0=Pz0, pairwiseModel=True,
-    )
-    kw = model.get_params().copy()
-    kw.pop("dim_x")
-    kw.pop("dim_y")
-    return ParamLinear(0, dim_x, dim_y, **kw)
 
 
 def _effective_Q(Q) -> np.ndarray:
@@ -300,7 +282,7 @@ def estimate_dynamics_em(
     ----------
     param : ParamLinear
         Linear-Gaussian pairwise parameters; supplies the fixed ``A_xx``,
-        ``A_yx``, ``mQ`` (with ``B = I``) and the initial learned blocks.
+        ``A_yx``, the noise ``B mQ B^T`` and the initial learned blocks.
     data : sequence of tuple
         Re-iterable ``(k, x_true_or_None, y_obs)`` triples, as produced by
         :meth:`Linear_PKF.simulate_N_data`. Only ``y_obs`` is used.
@@ -343,7 +325,7 @@ def estimate_dynamics_em(
     A = np.asarray(param.A, dtype=float).copy()
     A_xx = A[:dim_x, :dim_x].copy()   # fixed
     A_yx = A[dim_x:, :dim_x].copy()   # fixed
-    Q = np.asarray(param.mQ, dtype=float)
+    Q = _effective_Q_of(param)        # B mQ B^T: the noise covariance of the model
     Qe = _effective_Q(Q)              # the covariance the E-step uses
     Q_xx, Q_xy = Qe[:dim_x, :dim_x], Qe[:dim_x, dim_x:]
     Q_yx, Q_yy = Qe[dim_x:, :dim_x], Qe[dim_x:, dim_x:]
@@ -355,7 +337,7 @@ def estimate_dynamics_em(
     it = 0
     for it in range(1, max_iter + 1):
         # ---- E-step: VAR smoother with the current A ----
-        em_param = _linear_param(dim_x, dim_y, A, Q, mz0, Pz0)
+        em_param = _linear_param(dim_x, dim_y, A, Qe, mz0, Pz0)
         smoother = Linear_PKS(em_param, sKey=sKey, method="VAR")
         smoother.process_N_data_smoother(N=None, data_generator=iter(records))
         hist = smoother.history._history
@@ -392,10 +374,8 @@ def estimate_dynamics_em(
                 matrix_name="S_yy",
             ) from exc
 
-        learned_old = np.concatenate([A[:, dim_x:].ravel()])
-        learned_new = np.concatenate([A_new[:, dim_x:].ravel()])
-        dA = float(np.linalg.norm(learned_new - learned_old)) / (
-            float(np.linalg.norm(learned_old)) + 1e-300
+        dA = float(np.linalg.norm(A_new[:, dim_x:] - A[:, dim_x:])) / (
+            float(np.linalg.norm(A[:, dim_x:])) + 1e-300
         )
         dll = (
             abs(loglik[-1] - loglik[-2]) / (abs(loglik[-2]) + 1e-300)
@@ -436,9 +416,9 @@ def back_action_lrt(
 
     Fits two nested partial models on the same record — ``A_xy`` free vs.
     ``A_xy = 0``, with ``A_yy`` a free nuisance in both — and forms
-    ``Λ = 2[ℓ(free) - ℓ(restricted)]``. ``param`` should carry the classical
-    initialisation ``A_xy = 0`` (its ``A_xy`` block seeds the free fit and *is*
-    the fixed value of the restricted fit). Under ``H0``, ``Λ`` is asymptotically
+    ``Λ = 2[ℓ(free) - ℓ(restricted)]``. The ``A_xy`` block of ``param`` is
+    ignored: both fits start from ``A_xy = 0``, which is the fixed value of the
+    restricted fit. Under ``H0``, ``Λ`` is asymptotically
     ``χ²`` with ``dim_x · dim_y`` degrees of freedom.
 
     Each fit is first run by partial EM (:func:`estimate_dynamics_em` with
@@ -456,6 +436,11 @@ def back_action_lrt(
     """
     dim_x, dim_y = int(param.dim_x), int(param.dim_y)
     records = list(data)
+    # H0 is A_xy = 0 whatever param carries: a param with its true back-action
+    # used to fix the restricted fit at that value, so the test saw nothing.
+    A0 = np.asarray(param.A, dtype=float).copy()
+    A0[:dim_x, dim_x:] = 0.0
+    param = _linear_param(dim_x, dim_y, A0, _effective_Q_of(param), param.mz0, param.Pz0)
     free = estimate_dynamics_em(
         param, records, learn_back_action=True, learn_obs_memory=True,
         max_iter=max_iter, tol=tol, sKey=sKey,
@@ -467,7 +452,7 @@ def back_action_lrt(
     if polish:
         Y = np.array([np.asarray(rec[2], dtype=float).reshape(dim_y) for rec in records])
         Qe = _effective_Q(param.mQ)
-        args = (Y, np.asarray(param.A, dtype=float), Qe, param.mz0, param.Pz0, dim_x)
+        args = (Y, A0, Qe, param.mz0, param.Pz0, dim_x)
         A_r, ll_r = _maximize_blocks(*args, False, True, [restricted.A])
         A_f, ll_f = _maximize_blocks(*args, True, True, [free.A, A_r])
         A_xy = A_f[:dim_x, dim_x:].copy()

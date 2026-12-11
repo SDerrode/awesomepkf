@@ -80,6 +80,7 @@ from scipy.linalg import LinAlgError, cho_factor, cho_solve
 
 from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear._amq import LinearAmQ
 from awesomepkf.utils.exceptions import NumericalError, ParamError
 
 __all__ = ["EMNoiseResult", "estimate_noise_em"]
@@ -108,6 +109,27 @@ class EMNoiseResult:
     loglik: list[float]
     n_iter: int
     converged: bool
+
+
+def _effective_Q_of(param) -> np.ndarray:
+    """The process covariance the library uses, ``B mQ B^T`` (``mQ`` alone only if ``B = I``)."""
+    B = np.asarray(param.B, dtype=float)
+    return B @ np.asarray(param.mQ, dtype=float) @ B.T
+
+
+def _linear_param(dim_x, dim_y, A, Q, mz0, Pz0) -> ParamLinear:
+    """A consistent linear pairwise ``ParamLinear`` with transition ``A``, ``B = I``
+    and process covariance ``Q`` (used as given), built through :class:`LinearAmQ`."""
+    model = LinearAmQ(
+        dim_x, dim_y,
+        A=np.asarray(A, dtype=float),
+        mQ=np.asarray(Q, dtype=float),
+        mz0=mz0, Pz0=Pz0, pairwiseModel=True,
+    )
+    kw = model.get_params().copy()
+    kw.pop("dim_x")
+    kw.pop("dim_y")
+    return ParamLinear(0, dim_x, dim_y, **kw)
 
 
 def _embed_xx(P_xx: np.ndarray, dim_x: int, dim_xy: int) -> np.ndarray:
@@ -166,15 +188,16 @@ def estimate_noise_em(
     ----------
     param : ParamLinear
         Linear-Gaussian pairwise parameters supplying the **known** transition
-        ``A`` (and ``mz0`` / ``Pz0``, kept fixed). The noise-injection factor is
-        taken as ``B = I``, so ``Q`` is the effective process covariance.
+        ``A`` (and ``mz0`` / ``Pz0``, kept fixed). The estimated ``Q`` is the
+        effective process covariance (the E-step model uses ``B = I``).
     data : sequence of tuple
         Re-iterable sequence of ``(k, x_true_or_None, y_obs)`` triples — the
         format produced by :meth:`Linear_PKF.simulate_N_data` and consumed by
         the smoother's ``data_generator``. Only ``y_obs`` (the observed Y) is
         used; ``x_true`` is ignored (X is hidden).
     Q_init : numpy.ndarray, optional
-        Initial ``(dim_xy, dim_xy)`` covariance. Defaults to ``param.mQ``.
+        Initial ``(dim_xy, dim_xy)`` covariance. Defaults to the model's process
+        covariance ``param.B @ param.mQ @ param.B.T``.
     block_diagonal : bool, optional
         If ``True``, constrain ``Q`` to be block-diagonal (``Q_xy = 0``): only
         the X-noise and Y-noise blocks are estimated. This is the
@@ -230,7 +253,7 @@ def estimate_noise_em(
     A = np.asarray(param.A, dtype=float)
 
     if Q_init is None:
-        Q = np.asarray(param.mQ, dtype=float).copy()
+        Q = _effective_Q_of(param)  # B mQ B^T, the model's process covariance
     else:
         Q = np.asarray(Q_init, dtype=float).copy()
     if Q.shape != (dim_xy, dim_xy):
@@ -244,30 +267,15 @@ def estimate_noise_em(
         Q[:dim_x, dim_x:] = 0.0
         Q[dim_x:, :dim_x] = 0.0
 
-    # Boilerplate kwargs to rebuild a ParamLinear each iteration (A fixed, B=I).
-    base_kwargs = {
-        "A": A,
-        "B": np.eye(dim_xy),
-        "mz0": np.asarray(param.mz0, dtype=float),
-        "Pz0": np.asarray(param.Pz0, dtype=float),
-        "augmented": bool(param.augmented),
-        "pairwiseModel": bool(param.pairwiseModel),
-        "g": param.g, "f": param.f, "h": param.h, "jacobiens_g": param.jacobiens_g,
-        "alpha": param.alpha, "beta": param.beta, "kappa": param.kappa,
-        "lambda_": param.lambda_,
-    }
-
     loglik: list[float] = []
     converged = False
     it = 0
-    # Build the working ParamLinear once (A fixed, B=I); only mQ changes per
-    # iteration. A fresh Linear_PKS is built each iter so it re-reads mQ
-    # (Linear_PKF caches B·mQ·Bᵀ at construction).
-    em_param = ParamLinear(0, dim_x, dim_y, **{**base_kwargs, "mQ": Q})
+    mz0 = np.asarray(param.mz0, dtype=float)
+    Pz0 = np.asarray(param.Pz0, dtype=float)
 
     for it in range(1, max_iter + 1):
         # ---- build a smoother with the current Q, run E-step ----
-        em_param.mQ = Q
+        em_param = _linear_param(dim_x, dim_y, A, Q, mz0, Pz0)
         smoother = Linear_PKS(em_param, sKey=sKey, method="VAR")
         smoother.process_N_data_smoother(N=None, data_generator=iter(records))
         hist = smoother.history._history

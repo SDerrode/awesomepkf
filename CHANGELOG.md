@@ -88,6 +88,15 @@ Results change for the cases below; each fix comes with a test that failed befor
   `R` (or `Σ`) is ill-conditioned but invertible in float64. The FAIL threshold is now `1/eps ≈ 4.5e15`
   (the VAR guard uses the same bound); the inversion-residual check still catches a bad inverse.
   Runs that used to abort between the two thresholds now complete.
+- **`back_action_lrt` could not see back-action carried by its `param`**: the restricted fit kept the
+  `A_xy` block of `param` fixed, so passing the true model (with back-action) gave `Λ ≈ 0`, `p ≈ 1`
+  ("no back-action") on data that have it. Both fits now start from `A_xy = 0`, whatever `param`
+  carries. Unchanged when `param` has `A_xy = 0`, as the documentation asked.
+- **The partial EMs ignored `param.B`**: `estimate_dynamics_em` held the noise fixed at `mQ` and
+  `estimate_noise_em` started from `mQ`, while the library's process covariance is `B mQ Bᵀ`. On
+  `model_x1_y1_AQ_classic` (`B ≠ I`) the dynamics EM found spurious couple blocks (`A_xy ≈ -0.18`,
+  `A_yy ≈ -0.14` instead of 0). Both now use `B mQ Bᵀ`; models with `B = I` (the `*_AQ_pairwise`
+  ones) are unchanged.
 
 ### Removed
 - `awesomepkf.utils.csv_to_parquet` (a standalone CSV → Parquet converter) and the model method
@@ -114,6 +123,9 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   with `[FILE ERROR]` (code 2) instead of a traceback. NaN in the X columns of a data file is rejected
   with a clear message (it made every error NaN), and file-reading errors keep their cause in the
   `FilterError` message.
+- `estimate_pmm_params` raises `ParamError` on NaN / Inf in the X or Y column, or on a constant
+  column when standardising, instead of returning NaN parameters. The two partial EMs build their
+  working parameters the same way (one shared helper).
 - Removed an unreachable "underflow after exp" branch in the particle-filter weight normalisation
   (the largest normalised weight is 1, so the total cannot underflow).
 - `Linear_PKS` on augmented models (`*_AQ_augmented`, where y is a function of x): the RTS pass

@@ -231,3 +231,19 @@ class TestFitPkfCLI:
             check=True, capture_output=True, text=True,
         )
         assert "Estimate 1D linear PMM parameters" in result.stdout
+
+
+def test_estimate_pmm_rejects_nan_and_constant_columns():
+    """Both used to return NaN parameters silently."""
+    from awesomepkf.learning import estimate_pmm_params
+    from awesomepkf.utils.exceptions import ParamError
+
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(50, 2))
+    data[10, 1] = np.nan
+    with pytest.raises(ParamError, match="NaN"):
+        estimate_pmm_params(data)
+    data[10, 1] = 0.0
+    data[:, 0] = 1.0
+    with pytest.raises(ParamError, match="constant"):
+        estimate_pmm_params(data)

@@ -204,3 +204,23 @@ def test_lrt_matches_direct_maximisation(seed) -> None:
     assert lrt.dof == 2
     assert abs(lrt.loglik_restricted - ll0) < 1e-6
     assert lrt.stat == pytest.approx(ref, abs=1e-5, rel=1e-5)
+
+
+def test_lrt_ignores_the_back_action_carried_by_param() -> None:
+    """Passing the true model (A_xy != 0) used to fix the restricted fit at that A_xy: Λ ≈ 0."""
+    sim = Linear_PKF(_lin_param(TRUE_COUPLE), sKey=SEED).simulate_N_data(800)
+    a = back_action_lrt(_lin_param(CLASSICAL_INIT), sim, max_iter=50, tol=1e-4)
+    b = back_action_lrt(_lin_param(TRUE_COUPLE), sim, max_iter=50, tol=1e-4)
+    assert a.pvalue < 1e-6
+    assert b.stat == pytest.approx(a.stat, rel=1e-3)
+
+
+def test_em_uses_the_effective_noise_when_B_is_not_identity() -> None:
+    """With B != I the EM used mQ instead of B mQ B^T: wrong noise, spurious couple blocks."""
+    from awesomepkf.models.linear import ModelFactoryLinear
+
+    p = ParamLinear.from_model(ModelFactoryLinear.create("model_x1_y1_AQ_classic"))
+    sim = Linear_PKF(p, sKey=3).simulate_N_data(3000)
+    res = estimate_dynamics_em(p, sim, max_iter=60)
+    # the classic model has no couple blocks: A_xy = A_yy = 0
+    assert np.abs(res.A[:, 1]).max() < 0.06
