@@ -496,7 +496,7 @@ class PKF:
             return
 
         report = CovarianceMatrix(mat).check()
-        if not report.is_ok and not report.is_valid:
+        if not report.is_valid:
             if self.strict_covariance:
                 raise CovarianceError(
                     f"Step {k}: {name} is not a valid covariance matrix "
@@ -571,7 +571,7 @@ class PKF:
 
         report = InvertibleMatrix(mat).check()
 
-        if not report.is_ok and not report.is_valid:
+        if not report.is_valid:
             raise InvertibilityError(
                 f"Step {k}: matrix {name} is not invertible (FAIL).",
                 matrix_name=name,

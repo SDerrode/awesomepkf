@@ -3,10 +3,9 @@
 import numpy as np
 
 from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix
-from awesomepkf.classes.seed_generator import SeedGenerator
 from awesomepkf.models.linear._base import BaseModelLinear
 from awesomepkf.utils.exceptions import NumericalError
-from awesomepkf.utils.generate_matrix_cov import generate_block_matrix
+from awesomepkf.utils.generate_matrix_cov import augment_prior, init_random_params
 
 __all__ = ["LinearAmQ"]
 
@@ -54,18 +53,7 @@ class LinearAmQ(BaseModelLinear):
 
         self._build_symbolic_model()
 
-    @staticmethod
-    def _init_random_params(dim_x, dim_y, val_max, seed=None):
-        """Generates mQ, mz0, Pz0 in a standard way via SeedGenerator."""
-        seed = 9
-        rng = SeedGenerator(seed).rng
-        try:
-            mQ = generate_block_matrix(rng, dim_x, dim_y, val_max)
-            mz0 = rng.standard_normal((dim_x + dim_y, 1))
-            Pz0 = generate_block_matrix(rng, dim_x, dim_y, val_max)
-        except (ValueError, np.exceptions.AxisError) as e:
-            raise NumericalError(f"_init_random_params failed: {e}") from e
-        return mQ, mz0, Pz0
+    _init_random_params = staticmethod(init_random_params)
 
     def get_params(self):
         return {
@@ -120,16 +108,6 @@ class LinearAmQ(BaseModelLinear):
             ]
         )
 
-        mQ = np.zeros((dim_xy + dim_y, dim_xy + dim_y))
-        mQ[0:dim_xy, 0:dim_xy] = mod.mQ
-
-        mz0 = np.zeros((dim_xy + dim_y, 1))
-        mz0[0:dim_xy] = mod.mz0
-        mz0[dim_xy : dim_xy + dim_y] = mz0[dim_xy - dim_y : dim_xy]
-
-        Pz0 = np.zeros((dim_xy + dim_y, dim_xy + dim_y))
-        Pz0[0:dim_xy, 0:dim_xy] = mod.Pz0
-        Pz0[dim_xy : dim_xy + dim_y, :] = Pz0[dim_xy - dim_y : dim_xy, :]
-        Pz0[:, dim_xy : dim_xy + dim_y] = Pz0[:, dim_xy - dim_y : dim_xy]
+        mQ, mz0, Pz0 = augment_prior(mod.mQ, mod.mz0, mod.Pz0, dim_y)
 
         return (dim_xy, dim_y, A, mQ, mz0, Pz0, B)

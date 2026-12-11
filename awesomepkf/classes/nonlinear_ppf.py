@@ -122,7 +122,7 @@ class NonLinear_PPF(_BaseParticleFilter):
         cov_diag = CovarianceMatrix(P_prime_x_base)
         report = cov_diag.check()
 
-        if not report.is_ok and not report.is_valid:
+        if not report.is_valid:
             P_prime_x = cov_diag.regularized()
         else:
             P_prime_x = P_prime_x_base

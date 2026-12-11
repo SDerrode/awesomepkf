@@ -1,16 +1,17 @@
-"""Error-metric and diagnostic helpers (MSE/MAE/RMSE/NEES/NIS, equality checks)."""
+"""Error metrics: MSE, MAE, NEES, NIS."""
 
 from __future__ import annotations
 
-import warnings as _warnings
 from typing import Any
 
 import numpy as np
 
 from awesomepkf.classes.matrix_diagnostics import InvertibleMatrix
-from awesomepkf.utils.numerics import EPS_ABS, EPS_REL
+from awesomepkf.classes.matrix_diagnostics.tolerances import InvertibleTolerances
 
-__all__ = ["check_equality", "compute_errors"]
+__all__ = ["compute_errors"]
+
+_INV_TOL = InvertibleTolerances()
 
 
 # ----------------------------------------------------------------------
@@ -42,8 +43,22 @@ def _compute_quadratic_form(
     """
     N = errors.shape[0]
     vals = np.full(N, np.nan)
+    covs = np.asarray(cov_list, dtype=float)
 
-    for k in range(N):
+    # Fast path, all steps at once: finite and well-conditioned covariances, where
+    # InvertibleMatrix cannot fail (same rule as PKF._check_invertible's fast path).
+    finite = np.isfinite(covs).all(axis=(1, 2))
+    fast = np.zeros(N, dtype=bool)
+    if finite.any():
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cond = np.linalg.cond(covs[finite])
+        fast[finite] = np.isfinite(cond) & (cond < _INV_TOL.condition_warn)
+    if fast.any():
+        e = errors[fast][:, :, None]
+        vals[fast] = (e.transpose(0, 2, 1) @ np.linalg.solve(covs[fast], e))[:, 0, 0]
+
+    # Slow path, step by step: everything else gets the full diagnostics.
+    for k in np.flatnonzero(~fast):
         ek = errors[k].reshape(-1, 1)
         Pk = cov_list[k]
 
@@ -156,50 +171,3 @@ def compute_errors(
         report["list_maes_X_and_Y"] = [report["mae_total"], float(np.mean(np.abs(report_y)))]
 
     return report
-
-
-# ----------------------------------------------------------------------
-# Matrix equality check
-# ----------------------------------------------------------------------
-def check_equality(**kwargs: np.ndarray) -> None:
-    """
-    Check that all provided matrices are numerically equal.
-
-    The first matrix serves as the reference. All others are compared
-    against it using ``np.allclose`` with tolerances ``EPS_ABS`` and
-    ``EPS_REL``. Differences are reported via the module logger.
-
-    Parameters
-    ----------
-    **kwargs : np.ndarray
-        Named matrices to compare. At least two must be provided.
-    """
-    if len(kwargs) < 2:
-        # FIX: warnings.warn instead of print (signals the anomaly to the caller)
-        _warnings.warn(
-            "check_equality: at least 2 matrices required.", UserWarning, stacklevel=2
-        )
-        return
-
-    names = list(kwargs.keys())
-    matrices = [np.asarray(m) for m in kwargs.values()]
-    shapes = [m.shape for m in matrices]
-
-    if len(set(shapes)) != 1:
-        _warnings.warn(
-            f"Matrices have different shapes: {dict(zip(names, shapes, strict=False))}",
-            UserWarning,
-            stacklevel=2,
-        )
-        return
-
-    ref, ref_name = matrices[0], names[0]
-
-    for name, M in zip(names[1:], matrices[1:], strict=False):
-        if not np.allclose(ref, M, atol=EPS_ABS, rtol=EPS_REL):
-            diff_norm = float(np.linalg.norm(ref - M))
-            _warnings.warn(
-                f"Matrices '{ref_name}' and '{name}' differ (‖Δ‖={diff_norm:.3e})",
-                UserWarning,
-                stacklevel=2,
-            )

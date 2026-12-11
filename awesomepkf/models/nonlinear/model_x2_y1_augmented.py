@@ -1,11 +1,11 @@
 import logging
 
-import numpy as np
 import sympy as sp
 
 from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 from awesomepkf.models.nonlinear.base_model_fxhx import BaseModelFxHx
 from awesomepkf.utils.exceptions import NumericalError
+from awesomepkf.utils.generate_matrix_cov import augment_prior
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ class Model_x2_y1_augmented(BaseModelFxHx):
 
         dim_x = self.mod.dim_x
         dim_y = self.mod.dim_y
-        dim_xy = self.mod.dim_xy
 
         super().__init__(
             dim_x=dim_x + dim_y,
@@ -37,17 +36,9 @@ class Model_x2_y1_augmented(BaseModelFxHx):
         )
 
         try:
-            self.mQ = np.zeros((dim_xy + dim_y, dim_xy + dim_y))
-            self.mQ[0:dim_xy, 0:dim_xy] = self.mod.mQ
-
-            self.mz0 = np.zeros((dim_xy + dim_y, 1))
-            self.mz0[0:dim_xy] = self.mod.mz0
-            self.mz0[dim_xy : dim_xy + dim_y] = self.mz0[dim_xy - dim_y : dim_xy]
-
-            self.Pz0 = np.zeros((dim_xy + dim_y, dim_xy + dim_y))
-            self.Pz0[0:dim_xy, 0:dim_xy] = self.mod.Pz0
-            self.Pz0[dim_xy : dim_xy + dim_y, :] = self.Pz0[dim_xy - dim_y : dim_xy, :]
-            self.Pz0[:, dim_xy : dim_xy + dim_y] = self.Pz0[:, dim_xy - dim_y : dim_xy]
+            self.mQ, self.mz0, self.Pz0 = augment_prior(
+                self.mod.mQ, self.mod.mz0, self.mod.Pz0, dim_y
+            )
 
         except (ValueError, IndexError) as e:
             raise NumericalError(

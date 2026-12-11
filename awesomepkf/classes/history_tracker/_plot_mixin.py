@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+
 from awesomepkf.utils.exceptions import ParamError
 from awesomepkf.utils.lazy import lazy_import
 from awesomepkf.utils.plot_settings import BIG_SIZE, DPI, FACECOLOR, apply_style
@@ -155,14 +157,13 @@ class _PlotMixin:
             list_labels_p += list_labels_p_local
             list_labels_e += list_labels_e_local
 
-            df_subset[list_labels_p_local] = df[p].apply(
-                lambda x: pd.Series(x.flatten())
-            )
+            # One stack per column (a pd.Series per row took ~1.5 s per column at N=2e4).
+            values = np.stack(df[p].to_numpy()).reshape(len(df), -1)
+            df_subset[list_labels_p_local] = pd.DataFrame(values, index=df.index)
 
             if has_var:
-                df_subset_var[list_labels_e_local] = df[e].apply(
-                    lambda x: pd.Series(x.diagonal())
-                )
+                diags = np.diagonal(np.stack(df[e].to_numpy()), axis1=1, axis2=2)
+                df_subset_var[list_labels_e_local] = pd.DataFrame(diags, index=df.index)
 
         return df_subset, df_subset_var, list_labels_p, list_labels_e, list_has_var
 

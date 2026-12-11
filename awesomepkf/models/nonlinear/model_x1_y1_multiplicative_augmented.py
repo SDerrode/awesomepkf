@@ -1,9 +1,9 @@
-import numpy as np
 import sympy as sp
 
 from awesomepkf.models.nonlinear.base_model_fxhx import BaseModelFxHx
 from awesomepkf.models.nonlinear.model_x1_y1_multiplicative import Model_x1_y1_multiplicative
 from awesomepkf.utils.exceptions import NumericalError
+from awesomepkf.utils.generate_matrix_cov import augment_prior
 
 __all__ = ["Model_x1_y1_multiplicative_augmented"]
 
@@ -32,7 +32,6 @@ class Model_x1_y1_multiplicative_augmented(BaseModelFxHx):
         self.mod = Model_x1_y1_multiplicative(q_y=q_y)
         dim_x = self.mod.dim_x   # = 1
         dim_y = self.mod.dim_y   # = 1
-        dim_xy = self.mod.dim_xy  # = 2
 
         super().__init__(
             dim_x=dim_x + dim_y,   # = 2  (augmented state [x, y])
@@ -42,22 +41,10 @@ class Model_x1_y1_multiplicative_augmented(BaseModelFxHx):
         )
 
         try:
-            # Build Q for the augmented model:
-            #   mQ[0:dim_xy, 0:dim_xy] = Q from pairwise model
-            #   extra dim_y rows/cols = 0 (no additional noise)
-            extra = dim_y
-            total = dim_xy + extra
-            self.mQ = np.zeros((total, total))
-            self.mQ[0:dim_xy, 0:dim_xy] = self.mod.mQ
-
-            self.mz0 = np.zeros((total, 1))
-            self.mz0[0:dim_xy] = self.mod.mz0
-            self.mz0[dim_xy : dim_xy + dim_y] = self.mod.mz0[dim_xy - dim_y : dim_xy]
-
-            self.Pz0 = np.zeros((total, total))
-            self.Pz0[0:dim_xy, 0:dim_xy] = self.mod.Pz0
-            self.Pz0[dim_xy : dim_xy + dim_y, :] = self.Pz0[dim_xy - dim_y : dim_xy, :]
-            self.Pz0[:, dim_xy : dim_xy + dim_y] = self.Pz0[:, dim_xy - dim_y : dim_xy]
+            # Q of the pairwise model, no extra noise on the copied y.
+            self.mQ, self.mz0, self.Pz0 = augment_prior(
+                self.mod.mQ, self.mod.mz0, self.mod.Pz0, dim_y
+            )
 
         except (ValueError, IndexError) as e:
             raise NumericalError(

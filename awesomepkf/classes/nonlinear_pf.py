@@ -147,7 +147,7 @@ class NonLinear_PF(_BaseParticleFilter):
         # --- Cholesky of Q for process noise sampling ---
         cov_diag = CovarianceMatrix(Q)
         report = cov_diag.check()
-        if not report.is_ok and not report.is_valid:
+        if not report.is_valid:
             Q = cov_diag.regularized()
         try:
             L_Q = cholesky(Q, lower=True)

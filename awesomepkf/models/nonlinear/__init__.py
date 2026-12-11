@@ -37,8 +37,8 @@ from awesomepkf.models.nonlinear.configs import NONLINEAR_CONFIGS, NonLinearSpec
 # ----------------------------------------------------------------------
 
 
-class _FuncModelFxHx(BaseModelFxHx):
-    """Generic FxHx model whose ``symbolic_model`` is delegated to a spec callable."""
+class _FromSpec:
+    """Build a model from a :class:`NonLinearSpec` (shared by the FxHx and GxGy forms)."""
 
     def __init__(self, spec: NonLinearSpec) -> None:
         self._spec = spec
@@ -53,27 +53,17 @@ class _FuncModelFxHx(BaseModelFxHx):
             self.mQ, self.mz0, self.Pz0 = self._init_random_params(
                 spec.dim_x, spec.dim_y, spec.val_max, seed=None
             )
+
+
+class _FuncModelFxHx(_FromSpec, BaseModelFxHx):
+    """Generic FxHx model whose ``symbolic_model`` is delegated to a spec callable."""
 
     def symbolic_model(self, sx, st, su):
         return self._spec.symbolic_model(sx, st, su)
 
 
-class _FuncModelGxGy(BaseModelGxGy):
+class _FuncModelGxGy(_FromSpec, BaseModelGxGy):
     """Generic GxGy model whose ``symbolic_model`` is delegated to a spec callable."""
-
-    def __init__(self, spec: NonLinearSpec) -> None:
-        self._spec = spec
-        for k, v in spec.attrs.items():
-            setattr(self, k, v)
-
-        super().__init__(dim_x=spec.dim_x, dim_y=spec.dim_y, model_type="nonlinear")
-
-        if spec.init_hook is not None:
-            spec.init_hook(self)
-        else:
-            self.mQ, self.mz0, self.Pz0 = self._init_random_params(
-                spec.dim_x, spec.dim_y, spec.val_max, seed=None
-            )
 
     def symbolic_model(self, sx, sy, st, su):
         return self._spec.symbolic_model(sx, sy, st, su)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pickle
 from collections.abc import Iterator
-from dataclasses import asdict, is_dataclass
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +83,11 @@ class HistoryTracker(_PlotMixin, _MetricsMixin):
             If the keys of ``kwargs`` are not all strings.
         """
         if len(args) == 1 and is_dataclass(args[0]):
-            self._history.append(asdict(args[0]))
+            # Shallow: every filter copies its arrays when it builds the step, and
+            # no record is edited in place (smoothers reassign), so a deep copy
+            # (``asdict``) only duplicated fresh arrays.
+            step = args[0]
+            self._history.append({f.name: getattr(step, f.name) for f in fields(step)})
         else:
             if not all(isinstance(k, str) for k in kwargs):
                 raise TypeError("All keys must be strings.")

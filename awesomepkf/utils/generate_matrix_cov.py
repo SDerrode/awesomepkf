@@ -230,3 +230,40 @@ if __name__ == "__main__":
         print(
             f"\nComplément de Schur S :\n{np.array2string(S, precision=5, suppress_small=True)}"
         )
+
+
+def init_random_params(dim_x: int, dim_y: int, val_max: float, seed: int | None = None):
+    """Standard random ``(mQ, mz0, Pz0)`` of a model of size ``dim_x + dim_y``.
+
+    ``seed=None`` means the library's fixed seed 9, so every model of a given
+    size gets the same prior and runs are reproducible.
+    """
+    from awesomepkf.classes.seed_generator import SeedGenerator
+    from awesomepkf.utils.exceptions import NumericalError
+
+    rng = SeedGenerator(9 if seed is None else seed).rng
+    try:
+        mQ = generate_block_matrix(rng, dim_x, dim_y, val_max)
+        mz0 = rng.standard_normal((dim_x + dim_y, 1))
+        Pz0 = generate_block_matrix(rng, dim_x, dim_y, val_max)
+    except (ValueError, np.exceptions.AxisError) as e:
+        raise NumericalError(f"init_random_params failed: {e}") from e
+    return mQ, mz0, Pz0
+
+
+def augment_prior(mQ: np.ndarray, mz0: np.ndarray, Pz0: np.ndarray, dim_y: int):
+    """Prior ``(mQ, mz0, Pz0)`` of the augmented state ``[x; y; y_prev]`` from a pairwise one.
+
+    The copied ``y`` gets no extra noise, the mean of ``y``, and a covariance
+    block that duplicates the rows and columns of ``y``.
+    """
+    n = mQ.shape[0]
+    y = slice(n - dim_y, n)
+    mQ_aug = np.zeros((n + dim_y, n + dim_y))
+    mQ_aug[:n, :n] = mQ
+    mz0_aug = np.vstack([mz0, mz0[y]])
+    Pz0_aug = np.zeros((n + dim_y, n + dim_y))
+    Pz0_aug[:n, :n] = Pz0
+    Pz0_aug[n:, :] = Pz0_aug[y, :]
+    Pz0_aug[:, n:] = Pz0_aug[:, y]
+    return mQ_aug, mz0_aug, Pz0_aug

@@ -146,6 +146,7 @@ Results change for the cases below; each fix comes with a test that failed befor
 - `awesomepkf.utils.csv_to_parquet` (a standalone CSV → Parquet converter) and the model method
   `BaseModelNonLinear.plot_jacobian_dynamic`: nothing in the library, tests, notebooks or experiments
   used them. `pandas.read_csv(...).to_parquet(...)` does the conversion in one line.
+- `utils.metrics.check_equality`, which nothing used.
 
 ### Dependencies
 - `rich` and `chardet` are no longer required. Install the extras `[pretty]` (coloured tables) and
@@ -171,6 +172,21 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   - The augmented nonlinear models are pinned to their pairwise base: `g_aug([x; y; y]) = [g(x, y); y']`.
   - `NNModel` (TSP section 5): Jacobian against finite differences, batch evaluation, same seed giving
     the same network. These tests are skipped without torch.
+- Speed, with identical results (histories bit for bit; NEES/NIS within the last digit). On a mixed
+  PKF/EPKF/UPKF/UKF/PPF/PF run of 400 steps, total time drops from 2.09 s to 1.75 s:
+  - `compute_errors` solves all well-conditioned steps at once. Only the other steps go through the full
+    `InvertibleMatrix` diagnostics. This is about 20× faster at N=2e4.
+  - `HistoryTracker.record` no longer deep-copies a step, since every filter already copies its arrays
+    when it builds the step.
+  - Plot preparation stacks each column once instead of building a `pd.Series` per row. This is about
+    50× faster.
+- Clean-up, with no change in results:
+  - The two copies of `_init_random_params` and the five copies of the augmented prior are now
+    `utils.generate_matrix_cov.init_random_params` and `augment_prior`. An explicit `seed` is now
+    honoured; the default stays 9.
+  - The two spec-model classes share one constructor.
+  - `not report.is_ok and not report.is_valid` is now `not report.is_valid`.
+  - Fixed the `model_x2_y2_augmented` docstring: dim_x = 4, dim_y = 2.
 - GUI internals:
   - The sweep and headless runner reuse `FilterWorker.execute()` instead of their own copies of the
     smoother replay and of the metrics.

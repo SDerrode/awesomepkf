@@ -7,7 +7,7 @@ import sympy as sp
 
 from awesomepkf.classes.seed_generator import SeedGenerator
 from awesomepkf.utils.exceptions import NumericalError
-from awesomepkf.utils.generate_matrix_cov import generate_block_matrix
+from awesomepkf.utils.generate_matrix_cov import init_random_params
 from awesomepkf.utils.lazy import lazy_import
 from awesomepkf.utils.plot_settings import BIG_SIZE, DPI, FACECOLOR, apply_style
 
@@ -62,18 +62,7 @@ class BaseModelNonLinear:
         n = cls.__name__
         cls.MODEL_NAME = n[0].lower() + n[1:]
 
-    @staticmethod
-    def _init_random_params(dim_x, dim_y, val_max, seed=None):
-        """Generates mQ, mz0, Pz0 in a standard way via SeedGenerator."""
-        seed = 9
-        rng = SeedGenerator(seed).rng
-        try:
-            mQ = generate_block_matrix(rng, dim_x, dim_y, val_max)
-            mz0 = rng.standard_normal((dim_x + dim_y, 1))
-            Pz0 = generate_block_matrix(rng, dim_x, dim_y, val_max)
-        except (ValueError, np.exceptions.AxisError) as e:
-            raise NumericalError(f"_init_random_params failed: {e}") from e
-        return mQ, mz0, Pz0
+    _init_random_params = staticmethod(init_random_params)
 
     # ------------------------------------------------------------------
     def g(self, z, noise_z, dt):
