@@ -36,7 +36,7 @@ from awesomepkf.classes.linear_pkf import Linear_PKF
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
-from awesomepkf.utils.exceptions import CovarianceError, FilterError
+from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
 
 # NOTE: ParamError, InvertibilityError, NumericalError and StepValidationError
 # may propagate from the inherited forward pass (cf. Linear_PKF.process_filter);
@@ -475,12 +475,18 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
             c, low = cho_factor(P_zz_npo)
             Gn: np.ndarray = cho_solve((c, low), Cn.T).T  # (dim_xy, dim_xy)
         except (LinAlgError, ValueError) as e:
-            raise CovarianceError(
-                f"Step {cur['k']}: Cholesky factorisation failed for "
-                f"PZZkp1_predict in backward pass.",
-                matrix_name="PZZkp1_predict",
-                step=cur["k"],
-            ) from e
+            # A singular but positive semi-definite joint prior (augmented model,
+            # y a function of x) is legitimate: range(Cn^T) is in range(P_zz_npo),
+            # so the pseudo-inverse gain is exact. An indefinite one is a breakdown.
+            ev = np.linalg.eigvalsh(P_zz_npo)
+            if not np.all(np.isfinite(ev)) or ev[0] < -1e-12 * max(ev[-1], 1.0):
+                raise CovarianceError(
+                    f"Step {cur['k']}: PZZkp1_predict is not positive semi-definite "
+                    f"in backward pass.",
+                    matrix_name="PZZkp1_predict",
+                    step=cur["k"],
+                ) from e
+            Gn = Cn @ np.linalg.pinv(P_zz_npo, hermitian=True)
 
         # ── Smoothed joint mean (same formula for both covariance variants) ──
         zs_n: np.ndarray = z_n + Gn @ (zs_npo - zp_npo)
@@ -747,6 +753,14 @@ def _dwy_backward_filter(s: _LinearPKSBase, N_records: int) -> dict:
     dict
         Keys ``dx, dy, dz, NN, Sig, mz, Mb, ys, xb, Pb, Ppred, zpred``.
     """
+    if getattr(s.param, "augmented", False):
+        # The prior covariances Sig_n are singular by construction (y is a
+        # function of x): the backward model and the information fusion need
+        # their inverses.
+        raise ParamError(
+            "The two-filter smoothers (2F/MF, DWY) need nonsingular prior "
+            "covariances; on an augmented model use method='RTS', 'BF' or 'MBF'."
+        )
     dx, dy, dz = s.dim_x, s.dim_y, s.dim_xy
     A, AT, Qp = s._A, s._AT, s._BmQBT
     NN = N_records - 1
@@ -1103,7 +1117,8 @@ def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
     except (LinAlgError, ValueError) as e:
         raise CovarianceError(
             "Variational pass: R = B Q B^T is not positive definite "
-            "(required by the lifted form).",
+            "(required by the lifted form; on an augmented model use "
+            "method='RTS', 'BF' or 'MBF').",
             matrix_name="BmQBT",
             step=k0,
         ) from e

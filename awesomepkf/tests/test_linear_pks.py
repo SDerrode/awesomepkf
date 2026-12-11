@@ -676,16 +676,14 @@ class TestLinearPKSEdgeCases:
             assert "Xkp1_smooth" in rec
 
     def test_singular_predicted_covariance_raises(self, param_x1y1):
-        """A pathological run with zeroed-out mQ produces a singular
-        P^{ZZ}_{n+1|n} in the backward pass; the Cholesky failure must
-        surface as a ``CovarianceError`` (not a silent NaN), and the
-        exception's structured attributes must point to the offending
-        step and matrix name."""
-        # Construct a fresh param with mQ = 0 — predicted joint cov collapses
-        # to a rank-deficient matrix in the backward pass.
+        """An indefinite mQ makes P^{ZZ}_{n+1|n} indefinite in the backward
+        pass; this must surface as a ``CovarianceError`` (not a silent NaN),
+        with structured attributes pointing to the step and matrix name.
+        (A singular but semi-definite prior, mQ = 0 or an augmented model,
+        is legitimate and smoothed with the pseudo-inverse gain.)"""
         import copy
         param_bad = copy.copy(param_x1y1)
-        param_bad._mQ = np.zeros_like(param_bad._mQ)
+        param_bad._mQ = -0.1 * np.eye(param_bad._mQ.shape[0])
         pks = Linear_PKS(param_bad, sKey=SEED)
         with pytest.raises(CovarianceError) as exc_info:
             pks.process_N_data_smoother(N=10)
@@ -773,7 +771,7 @@ class TestLinearPKSExceptionPolicy:
 
         from awesomepkf.utils.exceptions import PKFError
         param_bad = copy.copy(param_x1y1)
-        param_bad._mQ = np.zeros_like(param_bad._mQ)
+        param_bad._mQ = -0.1 * np.eye(param_bad._mQ.shape[0])
         pks = Linear_PKS(param_bad, sKey=SEED)
         with pytest.raises(PKFError):
             pks.process_N_data_smoother(N=10)
@@ -880,3 +878,24 @@ class TestLinearPKSRegression:
         # threshold (still robustly clearable on x1y1).
         margin = 0.01 * tr_f.mean()
         assert (tr_s < tr_f - margin).sum() > N_REG // 2
+
+
+@pytest.mark.parametrize("name", ["model_x1_y1_AQ_augmented", "model_x2_y2_AQ_augmented"])
+def test_augmented_model_rts_matches_bf_and_two_filter_is_rejected(name):
+    """RTS crashed on augmented models (singular joint prior); 2F/MF/DWY now say why they cannot run."""
+    from awesomepkf.classes.linear_pks import Linear_PKS
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.models.linear import ModelFactoryLinear
+    from awesomepkf.utils.exceptions import ParamError
+
+    param = ParamLinear.from_model(ModelFactoryLinear.create(name))
+
+    def smooth(method):
+        s = Linear_PKS(param, sKey=1, method=method)
+        s.process_N_data_smoother(30)
+        return np.array([h["Xkp1_smooth"].ravel() for h in s.history])
+
+    np.testing.assert_allclose(smooth("RTS"), smooth("BF"), atol=1e-10)
+    for method in ("2F", "MF", "DWY"):
+        with pytest.raises(ParamError, match="augmented"):
+            smooth(method)

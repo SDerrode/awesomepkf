@@ -104,6 +104,13 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   `FilterError` message.
 - Removed an unreachable "underflow after exp" branch in the particle-filter weight normalisation
   (the largest normalised weight is 1, so the total cannot underflow).
+- `Linear_PKS` on augmented models (`*_AQ_augmented`, where y is a function of x): the RTS pass
+  crashed with `CovarianceError` because the joint prior is singular. When that prior is singular but
+  positive semi-definite (augmented model, or `mQ = 0`) RTS now uses the pseudo-inverse gain, which is
+  exact there, and agrees with BF to 1e-16; an indefinite prior still raises `CovarianceError`. The two-filter methods (2F/MF, DWY), which
+  need the inverse of that prior, raise `ParamError` naming RTS, BF and MBF instead of a bare
+  `LinAlgError: Singular matrix`; the VAR error says the same. Results of runs that used to complete
+  are unchanged.
 
 ## [2.18.1] - 2026-12-04
 
