@@ -5,10 +5,10 @@ Pattern: ``QObject`` moved to a ``QThread`` (preferred over subclassing
 ``QThread``). The worker exposes signals for progress / completion / error
 and a cooperative ``cancel()`` method (a flag checked between filter steps).
 
-The actual filter execution reuses :class:`prg.base_classes.filter_runner.FilterRunner`
+The actual filter execution reuses :class:`awesomepkf.base_classes.filter_runner.FilterRunner`
 so we don't fork the well-tested filter pipeline. When ``FilterJob.smoother``
 is True, the worker additionally instantiates the smoother class matching
-the chosen filter (cf. :mod:`prg.gui.smoother_mapping`) and runs its
+the chosen filter (cf. :mod:`awesomepkf.gui.smoother_mapping`) and runs its
 backward pass on the same trajectory (replayed from the forward filter's
 recorded ``(k, xkp1, ykp1)`` history). The resulting ``Xkp1_smooth`` /
 ``PXXkp1_smooth`` series is then merged into the forward history dicts
@@ -21,9 +21,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from prg.base_classes.filter_runner import FilterRunner, RunOptions
-from prg.gui.smoother_mapping import FILTER_SUPPORTS_SMOOTHER, make_smoother
+import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal
+
+from awesomepkf.base_classes.filter_runner import FilterRunner, RunOptions
+from awesomepkf.gui.smoother_mapping import SMOOTHER_MAP, make_smoother
+from awesomepkf.utils.metrics import compute_errors
 
 
 @dataclass(frozen=True)
@@ -70,46 +73,50 @@ class FilterWorker(QObject):
 
     def run(self) -> None:
         try:
-            self.progress.emit("Building filter…")
-            runner = self._build_runner()
-            if self._cancelled:
-                self.finished.emit({"cancelled": True})
-                return
-
-            self.progress.emit("Running filter…")
-            history = runner.run()
-
-            if self._cancelled:
-                self.progress.emit("Cancelled.")
-                self.finished.emit({"cancelled": True})
-                return
-
-            self.progress.emit("Computing metrics…")
-            metrics = self._compute_metrics(runner)
-
-            payload: dict[str, Any] = {
-                "history": history,
-                "metrics": metrics,
-                "param": runner.param,
-                "spec": runner.spec,
-                "smoother_used": False,
-            }
-
-            if self._job.smoother:
-                if not FILTER_SUPPORTS_SMOOTHER.get(self._job.filter_name, False):
-                    self.progress.emit(
-                        f"No smoother registered for {self._job.filter_name!r} — skipping."
-                    )
-                else:
-                    self.progress.emit("Running backward smoother…")
-                    self._run_smoother(runner)
-                    payload["smoother_used"] = True
-                    self.progress.emit("Computing smoothed metrics…")
-                    payload["smoother_metrics"] = self._compute_smoother_metrics(runner)
-
-            self.finished.emit(payload)
+            self.finished.emit(self.execute())
         except Exception as exc:
             self.failed.emit(exc)
+
+    def execute(self) -> dict[str, Any]:
+        """Run the job on the calling thread; return the payload, raise on error.
+
+        Shared by :meth:`run`, the sweep worker and the headless runner.
+        """
+        self.progress.emit("Building filter…")
+        runner = self._build_runner()
+        if self._cancelled:
+            return {"cancelled": True}
+
+        self.progress.emit("Running filter…")
+        history = runner.run()
+        if self._cancelled:
+            self.progress.emit("Cancelled.")
+            return {"cancelled": True}
+
+        self.progress.emit("Computing metrics…")
+        hist = runner.runner_instance.history._history
+        payload: dict[str, Any] = {
+            "history": history,
+            "metrics": _metrics(runner, hist, "Xkp1_update", "PXXkp1_update", innovations=True),
+            "param": runner.param,
+            "spec": runner.spec,
+            "smoother_used": False,
+        }
+
+        if self._job.smoother:
+            if self._job.filter_name not in SMOOTHER_MAP:
+                self.progress.emit(
+                    f"No smoother registered for {self._job.filter_name!r} — skipping."
+                )
+            else:
+                self.progress.emit("Running backward smoother…")
+                self._run_smoother(runner)
+                payload["smoother_used"] = True
+                self.progress.emit("Computing smoothed metrics…")
+                payload["smoother_metrics"] = _metrics(
+                    runner, hist, "Xkp1_smooth", "PXXkp1_smooth", innovations=False,
+                )
+        return payload
 
     # ------------------------------------------------------------------
     # Internals
@@ -172,59 +179,23 @@ class FilterWorker(QObject):
                 if field in sm_rec:
                     fwd_rec[field] = sm_rec[field]
 
-    def _compute_smoother_metrics(self, runner: FilterRunner) -> dict[str, Any]:
-        """Same as :meth:`_compute_metrics` but reading ``Xkp1_smooth``
-        / ``PXXkp1_smooth`` (smoothed estimates) instead of the filtered
-        values. Innovation / S are not relevant on the smoothed pass."""
-        from prg.utils.metrics import compute_errors
 
-        hist = runner.runner_instance.history._history
-        x_true, x_hat, P_list = [], [], []
-        for step in hist:
-            if step.get("xkp1") is None:
-                continue
-            if step.get("Xkp1_smooth") is None:
-                continue
-            x_true.append(step["xkp1"])
-            x_hat.append(step["Xkp1_smooth"])
-            P_list.append(step.get("PXXkp1_smooth"))
-
-        if not x_true:
-            return {"mse_total": None, "mae_total": None, "nees_mean": None, "nis_mean": None}
-
-        # No innovation under the smoother — pass empty arrays so NIS comes back as None.
-        return compute_errors(
-            runner.runner_instance, x_true, x_hat, P_list, None, None,
-        )
-
-    def _compute_metrics(self, runner: FilterRunner) -> dict[str, Any]:
-        """Pull MSE / MAE / NEES / NIS from the recorded history."""
-        from prg.utils.metrics import compute_errors
-
-        hist = runner.runner_instance.history._history
-        # Same rule as the library: NIS only when every step has an innovation
-        # (PF/PPF store a placeholder at k=0 only).
-        has_innov = all(s.get("ikp1") is not None and s.get("Skp1") is not None for s in hist)
-        x_true, x_hat, P_list, innov, S_list = [], [], [], [], []
-        for step in hist:
-            if step.get("xkp1") is not None:
-                x_true.append(step["xkp1"])
-            if step.get("Xkp1_update") is not None:
-                x_hat.append(step["Xkp1_update"])
-            if step.get("PXXkp1_update") is not None:
-                P_list.append(step["PXXkp1_update"])
-            if has_innov:
-                innov.append(step["ikp1"].ravel())
-                S_list.append(step["Skp1"])
-
-        # Without ground truth we can't compute MSE / MAE / NEES.
-        if not x_true:
-            return {"mse_total": None, "mae_total": None, "nees_mean": None, "nis_mean": None}
-
-        # innov / S_list may be empty for particle filters.
-        import numpy as np
-        innov_arr = np.array(innov) if innov else None
-        S_arg = S_list if S_list else None
-        return compute_errors(
-            runner.runner_instance, x_true, x_hat, P_list, innov_arr, S_arg,
-        )
+def _metrics(
+    runner: FilterRunner, hist: list[dict], x_key: str, P_key: str, *, innovations: bool,
+) -> dict[str, Any]:
+    """MSE / MAE / NEES (and NIS when ``innovations``) of ``x_key`` against the true state."""
+    rows = [s for s in hist if s.get("xkp1") is not None and s.get(x_key) is not None]
+    # Without ground truth we can't compute MSE / MAE / NEES.
+    if not rows:
+        return {"mse_total": None, "mae_total": None, "nees_mean": None, "nis_mean": None}
+    # Same rule as the library: NIS only when every step has an innovation
+    # (PF/PPF store a placeholder at k=0 only).
+    innov = S_list = None
+    if innovations and all(s.get("ikp1") is not None and s.get("Skp1") is not None for s in hist):
+        innov = np.array([s["ikp1"].ravel() for s in hist])
+        S_list = [s["Skp1"] for s in hist]
+    return compute_errors(
+        runner.runner_instance,
+        [s["xkp1"] for s in rows], [s[x_key] for s in rows], [s.get(P_key) for s in rows],
+        innov, S_list,
+    )

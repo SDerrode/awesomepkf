@@ -265,8 +265,9 @@ class FilterRunner(BaseRunner):
         if self.save_history:
             self._save_history(history_filename)
 
-        # Real data has no true states: there is no error to compute.
-        if self.runner_instance.ground_truth:
+        # Real data has no true states: there is no error to compute. The report is
+        # only displayed (verbose > 0): callers at verbose=0 compute their own metrics.
+        if self.runner_instance.ground_truth and self.verbose > 0:
             self._compute_errors()
 
         if self.plot:

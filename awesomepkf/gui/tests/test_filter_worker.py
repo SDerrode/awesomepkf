@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 def test_simulation_run_succeeds(qtbot):
-    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+    from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
     job = FilterJob(
         filter_name="pkf",
@@ -32,7 +32,7 @@ def test_simulation_run_succeeds(qtbot):
 
 
 def test_invalid_filter_raises_via_failed_signal(qtbot):
-    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+    from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
     job = FilterJob(
         filter_name="not_a_filter",
@@ -55,7 +55,7 @@ def test_invalid_filter_raises_via_failed_signal(qtbot):
 
 def test_overrides_propagate_to_param(qtbot):
     """Numeric overrides must reach ``runner.param`` after construction."""
-    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+    from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
     job = FilterJob(
         filter_name="upkf",

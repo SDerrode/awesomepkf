@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 def test_loads_linear_model(qtbot):
-    from prg.gui.widgets.param_panel import ParamPanel
+    from awesomepkf.gui.widgets.param_panel import ParamPanel
 
     w = ParamPanel()
     qtbot.addWidget(w)
@@ -16,7 +16,7 @@ def test_loads_linear_model(qtbot):
 
 
 def test_loads_nonlinear_model(qtbot):
-    from prg.gui.widgets.param_panel import ParamPanel
+    from awesomepkf.gui.widgets.param_panel import ParamPanel
 
     w = ParamPanel()
     qtbot.addWidget(w)
@@ -25,7 +25,7 @@ def test_loads_nonlinear_model(qtbot):
 
 
 def test_overrides_only_changed_fields(qtbot):
-    from prg.gui.widgets.param_panel import ParamPanel
+    from awesomepkf.gui.widgets.param_panel import ParamPanel
 
     w = ParamPanel()
     qtbot.addWidget(w)
@@ -38,7 +38,7 @@ def test_overrides_only_changed_fields(qtbot):
 
 
 def test_apply_overrides_round_trip(qtbot):
-    from prg.gui.widgets.param_panel import ParamPanel
+    from awesomepkf.gui.widgets.param_panel import ParamPanel
 
     w = ParamPanel()
     qtbot.addWidget(w)
@@ -51,7 +51,7 @@ def test_apply_overrides_round_trip(qtbot):
 
 
 def test_unknown_model_shows_error(qtbot):
-    from prg.gui.widgets.param_panel import ParamPanel
+    from awesomepkf.gui.widgets.param_panel import ParamPanel
 
     w = ParamPanel()
     qtbot.addWidget(w)

@@ -2,17 +2,6 @@
 
 from __future__ import annotations
 
-from prg.base_classes.filter_specs import FILTER_SPECS
-from prg.classes.sigma_points_set import SigmaPointsSet
-from prg.gui.smoother_mapping import (
-    FILTER_SUPPORTS_SMOOTHER,
-    JOSEPH_LABEL,
-    JOSEPH_TOOLTIP,
-    supports_joseph,
-)
-from prg.models.linear import ModelFactoryLinear
-from prg.models.nonlinear import ModelFactoryNonLinear
-from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -23,11 +12,21 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from awesomepkf.base_classes.filter_specs import FILTER_SPECS
+from awesomepkf.classes.sigma_points_set import SigmaPointsSet
+from awesomepkf.gui.smoother_mapping import (
+    JOSEPH_LABEL,
+    JOSEPH_TOOLTIP,
+    SMOOTHER_MAP,
+    supports_joseph,
+)
+from awesomepkf.models.linear import ModelFactoryLinear
+from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
 
 class FilterPicker(QGroupBox):
     """Group of combo boxes that drive a single filter setup."""
 
-    config_changed = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Filter & model", parent)
@@ -75,10 +74,6 @@ class FilterPicker(QGroupBox):
         # Wire signals.
         self.cmb_filter.currentTextChanged.connect(self._on_filter_changed)
         self.cmb_model.currentTextChanged.connect(self._on_model_changed)
-        self.cmb_sigma.currentTextChanged.connect(self.config_changed.emit)
-        self.spn_particles.valueChanged.connect(self.config_changed.emit)
-        self.chk_smoother.toggled.connect(self._on_smoother_toggled)
-        self.chk_joseph.toggled.connect(self.config_changed.emit)
 
         # Initial state.
         self._on_filter_changed(self.cmb_filter.currentText())
@@ -159,7 +154,7 @@ class FilterPicker(QGroupBox):
 
         # Smoother availability: PF has no smoother; PPF has FFBSm but
         # no Joseph form.
-        has_smoother = FILTER_SUPPORTS_SMOOTHER.get(name, False)
+        has_smoother = name in SMOOTHER_MAP
         self.chk_smoother.setEnabled(has_smoother)
         if not has_smoother:
             self.chk_smoother.setChecked(False)
@@ -179,18 +174,12 @@ class FilterPicker(QGroupBox):
         if not joseph_ok:
             self.chk_joseph.setChecked(False)
             self.chk_joseph.setToolTip(
-                f"Joseph form is not defined for {name.upper()} — this filter has no Kalman update."
+                f"{name.upper()}'s smoother has no Joseph form."
             )
         else:
             self.chk_joseph.setToolTip(JOSEPH_TOOLTIP)
 
-        self.config_changed.emit()
 
-    def _on_smoother_toggled(self, _on: bool) -> None:
-        """Joseph only makes sense in conjunction with a Kalman update —
-        we leave it independently toggleable but emit a config-changed
-        ping so downstream listeners can react."""
-        self.config_changed.emit()
 
     def _on_model_changed(self, name: str) -> None:
         if not name:
@@ -203,4 +192,3 @@ class FilterPicker(QGroupBox):
             self.lbl_dim.setText(f"dim_x={model.dim_x}, dim_y={model.dim_y}")
         except Exception as exc:
             self.lbl_dim.setText(f"<error: {exc}>")
-        self.config_changed.emit()

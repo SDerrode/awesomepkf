@@ -1,10 +1,10 @@
-"""Entry point for ``python -m prg.gui``.
+"""Entry point for ``python -m awesomepkf.gui``.
 
 Supports three modes:
 
-    python -m prg.gui                       launch the GUI
-    python -m prg.gui --config setup.toml   launch the GUI pre-loaded with setup.toml
-    python -m prg.gui --config setup.toml --no-gui
+    python -m awesomepkf.gui                       launch the GUI
+    python -m awesomepkf.gui --config setup.toml   launch the GUI pre-loaded with setup.toml
+    python -m awesomepkf.gui --config setup.toml --no-gui
                                             run setup.toml headless and exit
 """
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="prg.gui",
+        prog="awesomepkf.gui",
         description="awesomepkf — Pairwise Kalman Filter GUI",
     )
     p.add_argument(
@@ -42,12 +42,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.no_gui:
-        from prg.gui.headless import run_headless
+        from awesomepkf.gui.headless import run_headless
 
         return run_headless(args.config)
 
     # GUI mode — import lazily so that --no-gui works on machines without a display.
-    from prg.gui.app import run_gui
+    from awesomepkf.gui.app import run_gui
 
     return run_gui(initial_config=args.config)
 

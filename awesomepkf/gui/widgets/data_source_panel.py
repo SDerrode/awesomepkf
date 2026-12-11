@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from random import randint
 
-from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -26,7 +25,6 @@ from PyQt6.QtWidgets import (
 class DataSourcePanel(QGroupBox):
     """Lets the user pick the data source: simulation or CSV file."""
 
-    config_changed = pyqtSignal()
 
     MODE_SIMULATION = "simulation"
     MODE_FILE       = "from_file"
@@ -106,9 +104,6 @@ class DataSourcePanel(QGroupBox):
 
         # Wire signals
         self._group.idToggled.connect(self._on_mode_toggled)
-        self.spn_n.valueChanged.connect(self.config_changed.emit)
-        self.spn_seed.valueChanged.connect(self.config_changed.emit)
-        self.le_path.textChanged.connect(self.config_changed.emit)
         self.btn_random_seed.clicked.connect(self._on_random_seed)
         self.btn_browse.clicked.connect(self._on_browse)
 
@@ -139,7 +134,6 @@ class DataSourcePanel(QGroupBox):
         if not checked:
             return
         self._stack.setCurrentIndex(idx)
-        self.config_changed.emit()
 
     def _on_random_seed(self) -> None:
         self.spn_seed.setValue(randint(1, 2**31 - 1))

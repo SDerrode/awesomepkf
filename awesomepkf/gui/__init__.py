@@ -1,3 +1,5 @@
 """PyQt6 GUI for the awesomepkf project."""
 
-__version__ = "2.9.0"
+from awesomepkf import __version__  # the GUI ships with the library, same version
+
+__all__ = ["__version__"]

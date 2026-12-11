@@ -10,23 +10,6 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from prg.base_classes.filter_specs import FILTER_SPECS
-from prg.classes.sigma_points_set import SigmaPointsSet
-from prg.gui.smoother_mapping import (
-    FILTER_SUPPORTS_SMOOTHER,
-    JOSEPH_LABEL,
-    JOSEPH_TOOLTIP,
-    SMOOTHER_MAP,
-)
-from prg.gui.widgets.data_source_panel import DataSourcePanel
-from prg.gui.widgets.metrics_table import MetricsTable
-from prg.gui.widgets.mpl_canvas import MplCanvas
-from prg.gui.widgets.param_panel import ParamPanel
-from prg.gui.workers.filter_worker import FilterJob, FilterWorker
-
-# Reuse the model picker from FilterPicker (without the filter combo).
-from prg.models.linear import ModelFactoryLinear
-from prg.models.nonlinear import ModelFactoryNonLinear
 from PyQt6.QtCore import Qt, QThread
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -43,6 +26,23 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from awesomepkf.base_classes.filter_specs import FILTER_SPECS
+from awesomepkf.classes.sigma_points_set import SigmaPointsSet
+from awesomepkf.gui.smoother_mapping import (
+    JOSEPH_LABEL,
+    JOSEPH_TOOLTIP,
+    SMOOTHER_MAP,
+)
+from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
+from awesomepkf.gui.widgets.metrics_table import MetricsTable
+from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
+from awesomepkf.gui.widgets.param_panel import ParamPanel
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+
+# Reuse the model picker from FilterPicker (without the filter combo).
+from awesomepkf.models.linear import ModelFactoryLinear
+from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 
 
 class ComparisonTab(QWidget):
@@ -262,7 +262,7 @@ class ComparisonTab(QWidget):
                 overrides=overrides,
                 # PF has no smoother — leave the flag alone to keep the
                 # downstream "smoother_used" payload truthful.
-                smoother=also_smoother and FILTER_SUPPORTS_SMOOTHER.get(n, False),
+                smoother=also_smoother and n in SMOOTHER_MAP,
                 joseph=joseph,
             ))
         return jobs

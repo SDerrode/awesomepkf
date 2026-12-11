@@ -6,13 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from prg.gui.session import SessionConfig
-from prg.gui.widgets.data_source_panel import DataSourcePanel
-from prg.gui.widgets.filter_picker import FilterPicker
-from prg.gui.widgets.metrics_table import MetricsTable
-from prg.gui.widgets.mpl_canvas import MplCanvas
-from prg.gui.widgets.param_panel import ParamPanel
-from prg.gui.workers.filter_worker import FilterJob, FilterWorker
 from PyQt6.QtCore import Qt, QThread
 from PyQt6.QtWidgets import (
     QFileDialog,
@@ -25,6 +18,14 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from awesomepkf.gui.session import SessionConfig
+from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
+from awesomepkf.gui.widgets.filter_picker import FilterPicker
+from awesomepkf.gui.widgets.metrics_table import MetricsTable
+from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
+from awesomepkf.gui.widgets.param_panel import ParamPanel
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
 
 class SingleRunTab(QWidget):
@@ -168,7 +169,7 @@ class SingleRunTab(QWidget):
         self.btn_cancel.setEnabled(False)
 
     def _build_job(self) -> FilterJob:
-        from prg.base_classes.filter_specs import FILTER_SPECS
+        from awesomepkf.base_classes.filter_specs import FILTER_SPECS
 
         spec = FILTER_SPECS[self.filter_picker.filter_name()]
         mode = self.data_panel.mode()

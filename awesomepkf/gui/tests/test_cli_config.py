@@ -13,8 +13,8 @@ def _write_config(path: Path, body: str) -> None:
 
 
 def test_headless_runs_pkf(tmp_path, capsys):
-    """``prg.gui --config foo.toml --no-gui`` should run and print metrics."""
-    from prg.gui.headless import run_headless
+    """``awesomepkf.gui --config foo.toml --no-gui`` should run and print metrics."""
+    from awesomepkf.gui.headless import run_headless
 
     cfg = tmp_path / "pkf.toml"
     _write_config(cfg, """\
@@ -32,7 +32,7 @@ name = "model_x1_y1_AQ_classic"
 
 
 def test_headless_invalid_filter(tmp_path, capsys):
-    from prg.gui.headless import run_headless
+    from awesomepkf.gui.headless import run_headless
 
     cfg = tmp_path / "bad.toml"
     cfg.write_text("[filter]\nname = \"not_a_filter\"\n[model]\nname = \"x\"\n")
@@ -43,7 +43,7 @@ def test_headless_invalid_filter(tmp_path, capsys):
 
 
 def test_run_filter_accepts_config(tmp_path, monkeypatch):
-    """``python -m prg.run_filter pkf --config foo.toml --N 20`` round-trip."""
+    """``python -m awesomepkf.run_filter pkf --config foo.toml --N 20`` round-trip."""
     cfg = tmp_path / "cfg.toml"
     _write_config(cfg, """\
 [filter]
@@ -55,11 +55,11 @@ name = "model_x1_y1_AQ_classic"
 [model.overrides]
 alpha = 0.123
 """)
-    argv = ["prg.run_filter", "--config", str(cfg), "--N", "20"]
+    argv = ["awesomepkf.run_filter", "--config", str(cfg), "--N", "20"]
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.chdir(tmp_path)
 
-    from prg.run_filter import run
+    from awesomepkf.run_filter import run
 
     # Should not raise.
     run("pkf")
@@ -75,9 +75,9 @@ name = "epkf"
 [model]
 name = "model_x1_y1_pairwise"
 """)
-    monkeypatch.setattr(sys, "argv", ["prg.run_filter", "--config", str(cfg), "--N", "10"])
+    monkeypatch.setattr(sys, "argv", ["awesomepkf.run_filter", "--config", str(cfg), "--N", "10"])
 
-    from prg.run_filter import run
+    from awesomepkf.run_filter import run
 
     with pytest.raises(SystemExit):
         run("pkf")

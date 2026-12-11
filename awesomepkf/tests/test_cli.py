@@ -215,3 +215,15 @@ def test_config_overrides_reach_the_model(tmp_path, monkeypatch):
     argv = ["awesomepkf-epkf", "--config", str(cfg), "--N", "5", "--verbose", "0"]
     assert _run_main("epkf", argv) == 0
     assert seen["mQ"][1, 1] == 0.5
+
+
+@pytest.mark.parametrize("verbose, computed", [(0, False), (1, True)])
+def test_error_report_is_only_computed_when_displayed(monkeypatch, verbose, computed):
+    """At verbose=0 the report is never shown: FilterRunner.run must skip it (GUI sweeps)."""
+    from awesomepkf.base_classes.filter_runner import FilterRunner, RunOptions
+
+    calls = []
+    monkeypatch.setattr(FilterRunner, "_compute_errors", lambda self: calls.append(1))
+    FilterRunner("pkf", "model_x1_y1_AQ_classic", mode="simulation", N=10, sKey=0,
+                 options=RunOptions(verbose=verbose, plot=False, save_history=False)).run()
+    assert bool(calls) is computed

@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from prg.gui.session import SessionConfig, load_config
+from awesomepkf.gui.session import SessionConfig, load_config
 
 # Sensible defaults — the config persists only the *model* (per spec),
 # so the data-source has to come from elsewhere. For headless we pick
@@ -39,7 +39,7 @@ def run_headless(
 
     _print_metrics(payload["spec"].acronym, payload["metrics"], cfg, n_steps, seed)
     if payload.get("smoother_used"):
-        from prg.gui.smoother_mapping import SMOOTHER_MAP
+        from awesomepkf.gui.smoother_mapping import SMOOTHER_MAP
 
         label = SMOOTHER_MAP[cfg.filter_name].smoother_acronym
         _print_metrics(label, payload["smoother_metrics"], cfg, n_steps, seed)
@@ -47,8 +47,8 @@ def run_headless(
 
 
 def _run(cfg: SessionConfig, n_steps: int, seed: int) -> dict:
-    """Run the GUI's own worker synchronously; return its payload or raise its error."""
-    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+    """Run the GUI's own worker on this thread; return its payload or raise its error."""
+    from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
     job = FilterJob(
         filter_name=cfg.filter_name,
@@ -62,14 +62,7 @@ def _run(cfg: SessionConfig, n_steps: int, seed: int) -> dict:
         smoother=cfg.smoother,
         joseph=cfg.joseph,
     )
-    worker = FilterWorker(job)
-    out: list = []
-    worker.finished.connect(out.append)
-    worker.failed.connect(out.append)
-    worker.run()   # same thread: the signals are delivered before run() returns
-    if isinstance(out[0], Exception):
-        raise out[0]
-    return out[0]
+    return FilterWorker(job).execute()
 
 
 def _print_metrics(label: str, metrics: dict, cfg: SessionConfig, n: int, seed: int) -> None:

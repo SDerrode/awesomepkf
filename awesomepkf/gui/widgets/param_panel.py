@@ -9,9 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from prg.models.linear import ModelFactoryLinear
-from prg.models.nonlinear import ModelFactoryNonLinear
-from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
@@ -19,6 +16,9 @@ from PyQt6.QtWidgets import (
     QLabel,
     QWidget,
 )
+
+from awesomepkf.models.linear import ModelFactoryLinear
+from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 
 # Attributes that are *structural* (not user-tunable from the GUI).
 _STRUCTURAL_KEYS: frozenset[str] = frozenset(
@@ -29,10 +29,8 @@ _STRUCTURAL_KEYS: frozenset[str] = frozenset(
 class ParamPanel(QGroupBox):
     """Form of editable scalar overrides for the selected model.
 
-    Emits :pyattr:`overrides_changed` whenever the user changes any value.
     """
 
-    overrides_changed = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Model parameters (overrides)", parent)
@@ -64,7 +62,6 @@ class ParamPanel(QGroupBox):
 
         for key, val in scalars.items():
             spin = self._make_spinbox(val)
-            spin.valueChanged.connect(self.overrides_changed.emit)
             self._form.addRow(f"{key}:", spin)
             self._spinboxes[key] = spin
             # Default = the value the spinbox shows, so 6-decimal rounding

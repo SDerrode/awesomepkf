@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 def test_filter_picker_constructs(qtbot):
-    from prg.gui.widgets.filter_picker import FilterPicker
+    from awesomepkf.gui.widgets.filter_picker import FilterPicker
 
     w = FilterPicker()
     qtbot.addWidget(w)
@@ -21,7 +21,7 @@ def test_filter_picker_constructs(qtbot):
 
 
 def test_data_source_panel_constructs(qtbot):
-    from prg.gui.widgets.data_source_panel import DataSourcePanel
+    from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
 
     w = DataSourcePanel()
     qtbot.addWidget(w)
@@ -34,7 +34,7 @@ def test_data_source_panel_constructs(qtbot):
 
 
 def test_metrics_table_export(qtbot):
-    from prg.gui.widgets.metrics_table import MetricsTable
+    from awesomepkf.gui.widgets.metrics_table import MetricsTable
 
     w = MetricsTable()
     qtbot.addWidget(w)
@@ -51,7 +51,7 @@ def test_metrics_table_export(qtbot):
 
 
 def test_mpl_canvas_constructs(qtbot):
-    from prg.gui.widgets.mpl_canvas import MplCanvas
+    from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
 
     w = MplCanvas()
     qtbot.addWidget(w)

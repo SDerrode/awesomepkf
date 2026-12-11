@@ -137,6 +137,15 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   ignoring it silently (`alpah=2.0` used to do nothing).
 - `FilterRunner.run()` on a data file without X columns (real data) no longer crashes after filtering:
   the error computation, which needs the true states, is skipped.
+- `FilterRunner.run()` with `verbose=0` no longer computes the error report, which only verbose > 0
+  displays. Callers at `verbose=0` (GUI) compute their own metrics.
+- GUI internals:
+  - The sweep and headless runner reuse `FilterWorker.execute()` instead of their own copies of the
+    smoother replay and of the metrics.
+  - Removed dead code: `smoother_class_for`, `FILTER_SUPPORTS_SMOOTHER` (use `name in SMOOTHER_MAP`),
+    and signals nothing listened to.
+  - The GUI imports `awesomepkf.*` instead of the deprecated `prg.*`. It no longer warns at start-up.
+  - The GUI shows the library version. It used to show a stale `2.9.0`.
 - CLI `--data-filename`: a path that exists as given (absolute, or relative to the current directory) is
   used as is; otherwise the name is looked up in `data/datafile/` as before. A missing file now exits
   with `[FILE ERROR]` (code 2) instead of a traceback. NaN in the X columns of a data file is rejected

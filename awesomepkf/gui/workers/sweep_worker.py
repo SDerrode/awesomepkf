@@ -12,10 +12,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from prg.base_classes.filter_runner import FilterRunner, RunOptions
-from prg.gui.smoother_mapping import FILTER_SUPPORTS_SMOOTHER, make_smoother
-from prg.utils.metrics import compute_errors
 from PyQt6.QtCore import QObject, pyqtSignal
+
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
 # Sweep parameters that are NOT applied as model overrides but as
 # direct constructor knobs on the FilterRunner. ``n_particles`` is the
@@ -151,77 +150,32 @@ class SweepWorker(QObject):
     def _one_run(
         self, filter_name: str, value: float, seed: int, overrides: dict[str, float],
     ) -> dict[str, Any]:
-        # When sweeping n_particles, override the runner-level argument
-        # instead of pushing the value into the model's constructor kwargs.
+        # n_particles is a runner argument, not a model override.
         if self._job.sweep_param == "n_particles":
             n_particles = int(value)
         else:
             n_particles = self._job.n_particles
 
-        opts = RunOptions(verbose=0, plot=False, save_history=False, base_dir=".")
-        runner = FilterRunner(
+        payload = FilterWorker(FilterJob(
             filter_name=filter_name,
             model_name=self._job.model_name,
             mode="simulation",
-            N=self._job.n_steps,
-            sKey=seed,
-            sigmaSet=self._job.sigma_set,
+            n_steps=self._job.n_steps,
+            seed=seed,
+            sigma_set=self._job.sigma_set,
             n_particles=n_particles,
-            options=opts,
-            model_kwargs=overrides,
-        )
+            overrides=overrides,
+            smoother=self._job.smoother,
+            joseph=self._job.joseph,
+        )).execute()
+        self._dim_x = payload["param"].dim_x
+        m = payload["metrics"]
+        sm = payload.get("smoother_metrics") or {}
 
-        runner.run()
-        self._dim_x = runner.param.dim_x
-        hist = runner.runner_instance.history._history
-        x_true = [s["xkp1"] for s in hist if s.get("xkp1") is not None]
-        x_hat  = [s["Xkp1_update"] for s in hist if s.get("Xkp1_update") is not None]
-        P_list = [s["PXXkp1_update"] for s in hist if s.get("PXXkp1_update") is not None]
-        if not x_true:
-            return {
-                "mse_total": np.nan, "nees_mean": np.nan,
-                "mse_smooth": np.nan, "nees_smooth": np.nan,
-            }
-        filt_metrics = compute_errors(runner.runner_instance, x_true, x_hat, P_list)
-        out: dict[str, Any] = {**filt_metrics}
+        def num(v: Any) -> float:
+            return float(v) if isinstance(v, (int, float)) else np.nan
 
-        # Optional smoother pass (same trajectory).
-        out["mse_smooth"]  = np.nan
-        out["nees_smooth"] = np.nan
-        if self._job.smoother and FILTER_SUPPORTS_SMOOTHER.get(filter_name, False):
-            smoother = make_smoother(
-                filter_name,
-                param=runner.param,
-                sKey=seed,
-                verbose=0,
-                sigma_set=self._job.sigma_set,
-                n_particles=n_particles,
-                joseph=self._job.joseph,
-            )
-            fwd_hist = runner.runner_instance.history._history
-
-            def replay():
-                for step in fwd_hist:
-                    yield (int(step["k"]), step.get("xkp1"), step.get("ykp1"))
-
-            for _ in smoother.process_smoother(N=None, data_generator=replay()):
-                pass
-
-            sm_hist = smoother.history._history
-            x_smooth, P_smooth, x_true_sm = [], [], []
-            for fwd_rec, sm_rec in zip(fwd_hist, sm_hist, strict=True):
-                if (
-                    fwd_rec.get("xkp1") is None
-                    or sm_rec.get("Xkp1_smooth") is None
-                ):
-                    continue
-                x_true_sm.append(fwd_rec["xkp1"])
-                x_smooth.append(sm_rec["Xkp1_smooth"])
-                P_smooth.append(sm_rec.get("PXXkp1_smooth"))
-            if x_true_sm:
-                sm_metrics = compute_errors(
-                    runner.runner_instance, x_true_sm, x_smooth, P_smooth,
-                )
-                out["mse_smooth"]  = sm_metrics.get("mse_total", np.nan)
-                out["nees_smooth"] = sm_metrics.get("nees_mean", np.nan)
-        return out
+        return {
+            "mse_total": num(m["mse_total"]), "nees_mean": num(m["nees_mean"]),
+            "mse_smooth": num(sm.get("mse_total")), "nees_smooth": num(sm.get("nees_mean")),
+        }

@@ -4,14 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from prg.gui import __version__
-from prg.gui.app import APP_NAME, ORG_NAME
-from prg.gui.session import SessionConfig, load_config
-from prg.gui.tabs.comparison import ComparisonTab
-from prg.gui.tabs.demo_gallery import DemoGalleryTab
-from prg.gui.tabs.sensitivity import SensitivityTab
-from prg.gui.tabs.single_run import SingleRunTab
-from prg.gui.tabs.smoother import SmootherTab
 from PyQt6.QtCore import QSettings, QSize
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
@@ -21,6 +13,15 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QTabWidget,
 )
+
+from awesomepkf.gui import __version__
+from awesomepkf.gui.app import APP_NAME, ORG_NAME
+from awesomepkf.gui.session import SessionConfig, load_config
+from awesomepkf.gui.tabs.comparison import ComparisonTab
+from awesomepkf.gui.tabs.demo_gallery import DemoGalleryTab
+from awesomepkf.gui.tabs.sensitivity import SensitivityTab
+from awesomepkf.gui.tabs.single_run import SingleRunTab
+from awesomepkf.gui.tabs.smoother import SmootherTab
 
 
 class MainWindow(QMainWindow):

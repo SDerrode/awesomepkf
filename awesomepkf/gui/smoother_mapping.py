@@ -23,18 +23,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from prg.classes.linear_pks import Linear_PKS
-from prg.classes.nonlinear_epks import NonLinear_EPKS
-from prg.classes.nonlinear_pps import NonLinear_PPS
-from prg.classes.nonlinear_uks import NonLinear_UKS
-from prg.classes.nonlinear_upks import NonLinear_UPKS
+from awesomepkf.classes.linear_pks import Linear_PKS
+from awesomepkf.classes.nonlinear_epks import NonLinear_EPKS
+from awesomepkf.classes.nonlinear_pps import NonLinear_PPS
+from awesomepkf.classes.nonlinear_uks import NonLinear_UKS
+from awesomepkf.classes.nonlinear_upks import NonLinear_UPKS
 
 __all__ = [
-    "FILTER_SUPPORTS_SMOOTHER",
+    "JOSEPH_LABEL",
+    "JOSEPH_TOOLTIP",
     "SMOOTHER_MAP",
     "SmootherSpec",
     "make_smoother",
-    "smoother_class_for",
     "supports_joseph",
 ]
 
@@ -58,23 +58,6 @@ SMOOTHER_MAP: dict[str, SmootherSpec] = {
     "ukf":  SmootherSpec("ukf",  "UKS",  NonLinear_UKS,   True),
     "ppf":  SmootherSpec("ppf",  "PPS",  NonLinear_PPS,   False),
 }
-
-#: Reverse-lookup convenience: True iff ``FILTER_SPECS[name]`` has a smoother.
-FILTER_SUPPORTS_SMOOTHER: dict[str, bool] = {
-    "pkf":  True,
-    "epkf": True,
-    "upkf": True,
-    "ukf":  True,
-    "pf":   False,   # no classical particle smoother
-    "ppf":  True,
-}
-
-
-def smoother_class_for(filter_name: str) -> type | None:
-    """Return the smoother class for ``filter_name`` or ``None``."""
-    spec = SMOOTHER_MAP.get(filter_name)
-    return spec.smoother_class if spec is not None else None
-
 
 #: The filters (PKF / EPKF / UPKF / UKF) always update their covariance in Joseph form.
 #: This option only selects the Joseph form of the smoothed (backward) covariance.

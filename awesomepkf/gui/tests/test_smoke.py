@@ -6,7 +6,7 @@ import pytest
 
 
 def test_main_window_constructs(qtbot):
-    from prg.gui.main_window import MainWindow
+    from awesomepkf.gui.main_window import MainWindow
 
     win = MainWindow()
     qtbot.addWidget(win)
@@ -17,7 +17,7 @@ def test_main_window_constructs(qtbot):
 
 
 def test_preset_load_into_single_run(qtbot):
-    from prg.gui.main_window import MainWindow
+    from awesomepkf.gui.main_window import MainWindow
 
     win = MainWindow()
     qtbot.addWidget(win)
@@ -40,8 +40,8 @@ def test_preset_load_into_single_run(qtbot):
 
 def test_save_then_load_via_main_window(qtbot, tmp_path, monkeypatch):
     """Save the current Single Run config to TOML, then re-load it via the same path."""
-    from prg.gui.main_window import MainWindow
-    from prg.gui.session import load_config
+    from awesomepkf.gui.main_window import MainWindow
+    from awesomepkf.gui.session import load_config
 
     win = MainWindow()
     qtbot.addWidget(win)

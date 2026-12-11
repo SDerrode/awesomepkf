@@ -33,7 +33,7 @@ def run_gui(initial_config: Path | None = None) -> int:
     app = _ensure_app()
 
     # Local import to keep ``--no-gui`` cheap on headless machines.
-    from prg.gui.main_window import MainWindow
+    from awesomepkf.gui.main_window import MainWindow
 
     win = MainWindow(initial_config=initial_config)
     win.show()

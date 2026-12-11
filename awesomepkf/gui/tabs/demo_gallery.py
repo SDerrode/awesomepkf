@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from prg.gui.session import SessionConfig, load_config
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QHBoxLayout,
@@ -15,6 +14,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from awesomepkf.gui.session import SessionConfig, load_config
 
 PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
 

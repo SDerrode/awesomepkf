@@ -20,23 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from prg.base_classes.filter_specs import FILTER_SPECS
-from prg.classes.sigma_points_set import SigmaPointsSet
-from prg.gui.session import SessionConfig
-from prg.gui.smoother_mapping import (
-    FILTER_SUPPORTS_SMOOTHER,
-    JOSEPH_LABEL,
-    JOSEPH_TOOLTIP,
-    SMOOTHER_MAP,
-    supports_joseph,
-)
-from prg.gui.widgets.data_source_panel import DataSourcePanel
-from prg.gui.widgets.metrics_table import MetricsTable
-from prg.gui.widgets.mpl_canvas import MplCanvas
-from prg.gui.widgets.param_panel import ParamPanel
-from prg.gui.workers.filter_worker import FilterJob, FilterWorker
-from prg.models.linear import ModelFactoryLinear
-from prg.models.nonlinear import ModelFactoryNonLinear
 from PyQt6.QtCore import Qt, QThread
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -56,9 +39,22 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-# Filters that have a smoother implemented. Order chosen to match the
-# tutorial / report chapter order.
-_SMOOTHER_FILTERS: tuple[str, ...] = ("pkf", "epkf", "upkf", "ukf", "ppf")
+from awesomepkf.base_classes.filter_specs import FILTER_SPECS
+from awesomepkf.classes.sigma_points_set import SigmaPointsSet
+from awesomepkf.gui.session import SessionConfig
+from awesomepkf.gui.smoother_mapping import (
+    JOSEPH_LABEL,
+    JOSEPH_TOOLTIP,
+    SMOOTHER_MAP,
+    supports_joseph,
+)
+from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
+from awesomepkf.gui.widgets.metrics_table import MetricsTable
+from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
+from awesomepkf.gui.widgets.param_panel import ParamPanel
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+from awesomepkf.models.linear import ModelFactoryLinear
+from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 
 
 def _smoother_acronym(filter_name: str) -> str:
@@ -74,11 +70,10 @@ class SmootherTab(QWidget):
 
         # ── Left panel: filter / model / hyperparameters ───────────────
         self.cmb_filter = QComboBox()
-        for n in _SMOOTHER_FILTERS:
-            if n in FILTER_SPECS and FILTER_SUPPORTS_SMOOTHER.get(n, False):
-                acronym = FILTER_SPECS[n].acronym
-                sm = _smoother_acronym(n)
-                self.cmb_filter.addItem(f"{acronym} → {sm}", userData=n)
+        for n in SMOOTHER_MAP:   # pkf, epkf, upkf, ukf, ppf
+            acronym = FILTER_SPECS[n].acronym
+            sm = _smoother_acronym(n)
+            self.cmb_filter.addItem(f"{acronym} → {sm}", userData=n)
 
         self.cmb_model = QComboBox()
         self._refresh_model_list()
@@ -198,7 +193,7 @@ class SmootherTab(QWidget):
 
     def apply_config(self, cfg: SessionConfig) -> None:
         """Apply a preset — restrict to filters with a registered smoother."""
-        if cfg.filter_name in _SMOOTHER_FILTERS:
+        if cfg.filter_name in SMOOTHER_MAP:
             idx = self.cmb_filter.findData(cfg.filter_name)
             if idx >= 0:
                 self.cmb_filter.setCurrentIndex(idx)

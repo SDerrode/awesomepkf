@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from prg.gui.session import SessionConfig, load_config, save_config
+
+from awesomepkf.gui.session import SessionConfig, load_config, save_config
 
 
 def test_round_trip_minimal(tmp_path):
@@ -58,7 +59,7 @@ def test_negative_particles_rejected():
 
 def test_bundled_presets_load():
     """All bundled presets must parse without error."""
-    from prg.gui.tabs.demo_gallery import PRESETS_DIR
+    from awesomepkf.gui.tabs.demo_gallery import PRESETS_DIR
 
     presets = list(PRESETS_DIR.glob("*.toml"))
     assert len(presets) >= 5, f"expected ≥5 presets, found {len(presets)}"

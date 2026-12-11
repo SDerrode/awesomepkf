@@ -11,13 +11,6 @@ import inspect
 from typing import Any
 
 import numpy as np
-from prg.base_classes.filter_specs import FILTER_SPECS
-from prg.classes.sigma_points_set import SigmaPointsSet
-from prg.gui.smoother_mapping import JOSEPH_LABEL, JOSEPH_TOOLTIP
-from prg.gui.widgets.mpl_canvas import MplCanvas
-from prg.gui.workers.sweep_worker import SweepJob, SweepWorker
-from prg.models.linear import ModelFactoryLinear
-from prg.models.nonlinear import ModelFactoryNonLinear
 from PyQt6.QtCore import Qt, QThread
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -35,6 +28,14 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from awesomepkf.base_classes.filter_specs import FILTER_SPECS
+from awesomepkf.classes.sigma_points_set import SigmaPointsSet
+from awesomepkf.gui.smoother_mapping import JOSEPH_LABEL, JOSEPH_TOOLTIP, SMOOTHER_MAP
+from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
+from awesomepkf.gui.workers.sweep_worker import SweepJob, SweepWorker
+from awesomepkf.models.linear import ModelFactoryLinear
+from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 
 _SCALE_LINEAR = "linear"
 _SCALE_LOG    = "log"
@@ -445,8 +446,6 @@ class SensitivityTab(QWidget):
         scale_log = self.cmb_scale.currentText() == _SCALE_LOG
         smoother_on = bool(payload.get("job") and payload["job"].smoother)
 
-        from prg.gui.smoother_mapping import FILTER_SUPPORTS_SMOOTHER
-
         for canvas, key, ylabel, ideal in [
             (self.canvas_mse,  "mse",  "MSE",       None),
             # A consistent filter has E[NEES] = dim_x.
@@ -462,7 +461,7 @@ class SensitivityTab(QWidget):
                 ax.plot(xs, means, "o-", color=color, label=filt, linewidth=1.5)
                 ax.fill_between(xs, means - stds, means + stds, alpha=0.15, color=color)
 
-                if smoother_on and FILTER_SUPPORTS_SMOOTHER.get(filt, False):
+                if smoother_on and filt in SMOOTHER_MAP:
                     means_sm = np.array([mp[v].get(f"{key}_smooth_mean", np.nan) for v in xs])
                     stds_sm  = np.array([mp[v].get(f"{key}_smooth_std",  np.nan) for v in xs])
                     # Skip entirely-NaN smoother arrays (every run failed).
