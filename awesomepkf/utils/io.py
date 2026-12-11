@@ -6,7 +6,6 @@ import csv
 from collections.abc import Generator
 from pathlib import Path
 
-import chardet
 import numpy as np
 import pandas as pd
 
@@ -115,6 +114,21 @@ def data_to_dataframe(
 # ----------------------------------------------------------------------
 # Robust file reader
 # ----------------------------------------------------------------------
+def _guess_encoding(raw: bytes) -> str:
+    """UTF-8 if the bytes decode as such; otherwise chardet's guess if installed, else latin-1."""
+    try:
+        raw.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError as e:
+        if e.start >= len(raw) - 3:  # only the sample's cut through a last character
+            return "utf-8"
+    try:
+        import chardet  # optional: better guesses for legacy encodings
+    except ImportError:
+        return "latin-1"  # decodes any byte sequence
+    return chardet.detect(raw)["encoding"] or "latin-1"
+
+
 def read_unknown_file(
     filepath: str,
     nrows_detect: int = 500,
@@ -156,9 +170,7 @@ def read_unknown_file(
     # FIX: bare try/except with raise removed (added nothing)
     with path.open("rb") as f:
         raw_data = f.read(50_000)
-        enc_info = chardet.detect(raw_data)
-        encoding = enc_info["encoding"] or "utf-8"
-        _confidence = enc_info.get("confidence", 0)
+    encoding = _guess_encoding(raw_data)
     if ext == ".parquet":
         return pd.read_parquet(path)
     if ext == ".json":

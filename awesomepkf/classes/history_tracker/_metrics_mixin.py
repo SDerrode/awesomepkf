@@ -35,10 +35,6 @@ class _MetricsMixin:
             Additional columns for certain filters (e.g. particle).
         """
         df = self.as_dataframe()
-        from rich.console import Console
-
-        _console = Console(force_terminal=True, color_system="truecolor")
-
         if ListeD is None or ListeE is None:
             for a, b, c in zip(ListeA, ListeB, ListeC, strict=False):
                 reportError = _compute_errors_fn(

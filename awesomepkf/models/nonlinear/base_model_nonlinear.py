@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 from pathlib import Path
 
 import numpy as np
@@ -403,87 +402,5 @@ class BaseModelNonLinear:
         fig.suptitle(model_name, fontsize=BIG_SIZE + 2, fontweight="bold")
         plt.tight_layout()
         path = f"data/plot/function_g_dynamic_{model_name}.png"
-        plt.savefig(path, dpi=DPI, bbox_inches="tight", facecolor=FACECOLOR)
-        plt.close(fig)
-
-    # ------------------------------------------------------------------
-    def plot_jacobian_dynamic(
-        self,
-        n_points: int = 100,
-        z_range: tuple[float, float] = (-3.0, 3.0),
-    ) -> None:
-        """
-        Visualises An = dg/dz evaluated at (z, noise=0, dt=1) over z_range × z_range.
-        Available only for dim_x=1, dim_y=1 (An is 2×2).
-        Saves the figure to data/plot/.
-
-        Subplots  (2 rows × 3 columns)
-        -------------
-        Row 1 — entries of the 1st row of An:
-          (1,1) ∂g_x/∂x   (1,2) ∂g_x/∂y   (1,3) Re(λ₁)
-        Row 2 — entries of the 2nd row of An:
-          (2,1) ∂g_y/∂x   (2,2) ∂g_y/∂y   (2,3) Re(λ₂)
-
-        The Re(λ) fields give local stability: |Re(λ)| < 1 indicates
-        contraction in that eigendirection (discrete time).
-        The stability boundary |Re(λ)| = 1 is drawn as white dashed lines.
-        """
-        if self.dim_x != 1 or self.dim_y != 1:
-            return
-
-        Z1, Z2, Z_stack = self._make_grid(n_points, z_range)
-        AN = self._eval_jac_on_grid(Z_stack, n_points)  # (n², 2, 2)
-
-        # Reshape of the 4 inputs
-        A00 = AN[:, 0, 0].reshape(n_points, n_points)
-        A01 = AN[:, 0, 1].reshape(n_points, n_points)
-        A10 = AN[:, 1, 0].reshape(n_points, n_points)
-        A11 = AN[:, 1, 1].reshape(n_points, n_points)
-
-        # Eigenvalues: eigenvalues of each 2×2 matrix
-        # AN shape (n², 2, 2) → eigvals shape (n², 2)
-        eigvals = np.linalg.eigvals(AN)  # (n², 2), complexes
-        lam1 = np.real(eigvals[:, 0]).reshape(n_points, n_points)
-        lam2 = np.real(eigvals[:, 1]).reshape(n_points, n_points)
-
-        Path("data/plot").mkdir(parents=True, exist_ok=True)
-        fig, axes = plt.subplots(2, 3, figsize=(15, 9))
-
-        panels = [
-            (axes[0, 0], A00, r"$\partial g_x / \partial x$"),
-            (axes[0, 1], A01, r"$\partial g_x / \partial y$"),
-            (axes[1, 0], A10, r"$\partial g_y / \partial x$"),
-            (axes[1, 1], A11, r"$\partial g_y / \partial y$"),
-        ]
-        for ax, data, title in panels:
-            self._contourf_ax(ax, Z1, Z2, data, title, cmap="RdBu_r", sym=True)
-
-        # Re(λ) fields with isocurve |Re(λ)| = 1
-        for ax, lam, title in [
-            (axes[0, 2], lam1, r"$\mathrm{Re}(\lambda_1)$"),
-            (axes[1, 2], lam2, r"$\mathrm{Re}(\lambda_2)$"),
-        ]:
-            self._contourf_ax(ax, Z1, Z2, lam, title, cmap="RdBu_r", sym=True)
-            # Stability boundary |Re(λ)| = 1
-            for level, ls in [(-1.0, "--"), (1.0, "--")]:
-                with contextlib.suppress(Exception):
-                    ax.contour(
-                        Z1,
-                        Z2,
-                        lam,
-                        levels=[level],
-                        colors="white",
-                        linestyles=ls,
-                        linewidths=1.2,
-                    )
-
-        model_name = getattr(self, "MODEL_NAME", self.__class__.__name__)
-        fig.suptitle(
-            rf"{model_name} — Jacobienne $A_n = \partial g / \partial z$",
-            fontsize=BIG_SIZE + 2,
-            fontweight="bold",
-        )
-        plt.tight_layout()
-        path = f"data/plot/jacobian_dynamic_{model_name}.png"
         plt.savefig(path, dpi=DPI, bbox_inches="tight", facecolor=FACECOLOR)
         plt.close(fig)

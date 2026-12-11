@@ -89,7 +89,15 @@ Results change for the cases below; each fix comes with a test that failed befor
   (the VAR guard uses the same bound); the inversion-residual check still catches a bad inverse.
   Runs that used to abort between the two thresholds now complete.
 
----
+### Removed
+- `awesomepkf.utils.csv_to_parquet` (a standalone CSV → Parquet converter) and the model method
+  `BaseModelNonLinear.plot_jacobian_dynamic`: nothing in the library, tests, notebooks or experiments
+  used them. `pandas.read_csv(...).to_parquet(...)` does the conversion in one line.
+
+### Dependencies
+- `rich` and `chardet` are no longer required. Install the extras `[pretty]` (coloured tables) and
+  `[encodings]` (detection of non-UTF-8 data files), or `[all]`. Without them, tables print as plain
+  `key: value` lines and a data file that is not UTF-8 is read as latin-1.
 
 ### Changed
 Behaviour on bad input or in crash paths only; no numerical result changes.
@@ -123,6 +131,8 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   otherwise). Results are bit-identical.
 - Removed dead code: `awesomepkf/classes/history_tracker/_demo.py` and the unused private
   `_step_repr` of the step-aware exceptions.
+
+---
 
 ## [2.18.1] - 2026-12-04
 

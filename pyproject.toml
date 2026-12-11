@@ -41,14 +41,20 @@ dependencies = [
     "scipy>=1.10",
     "matplotlib>=3.7",
     "pandas>=2.0",
-    "rich>=13.0",
-    "chardet>=5.0",
     "sympy>=1.12",
     # TOML reader for the --config session flag (stdlib tomllib is used on 3.11+).
     "tomli>=2.0 ; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
+# Coloured tables in the console (plain text without it).
+pretty = [
+    "rich>=13.0",
+]
+# Encoding detection for non-UTF-8 data files (latin-1 fallback without it).
+encodings = [
+    "chardet>=5.0",
+]
 nn = [
     "torch>=2.0",
 ]
@@ -77,6 +83,8 @@ docs = [
     "ruff",   # lets mkdocstrings format the API signatures
 ]
 all = [
+    "rich>=13.0",
+    "chardet>=5.0",
     "torch>=2.0",
     "PyQt6>=6.6",
     "tomli-w>=1.0",

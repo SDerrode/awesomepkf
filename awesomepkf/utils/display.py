@@ -1,4 +1,4 @@
-"""Rich-based pretty display helpers for dicts and dataclasses."""
+"""Pretty display helpers for dicts and dataclasses (rich if installed, plain text otherwise)."""
 
 from __future__ import annotations
 
@@ -19,10 +19,20 @@ def _get_console():
     """The shared rich console, created on first use (rich is imported lazily)."""
     global _console
     if _console is None:
-        from rich.console import Console
-
+        try:
+            from rich.console import Console
+        except ImportError:  # rich is optional: plain print
+            return _PlainConsole()
         _console = Console(color_system="truecolor" if _sys.stdout.isatty() else None)
     return _console
+
+
+class _PlainConsole:
+    """Stand-in for ``rich.console.Console`` when rich is not installed."""
+
+    @staticmethod
+    def print(*objects, **_kwargs) -> None:
+        print(*objects)
 
 
 def __getattr__(name: str):
@@ -68,12 +78,16 @@ def rich_show_fields(
     if fields is None:
         fields = list(data.keys())
 
-    from rich.table import Table
-    from rich.text import Text
+    try:
+        from rich.table import Table
+        from rich.text import Text
+    except ImportError:  # rich is optional: plain "key: value" lines
+        Table = None
 
-    table = Table(title=title)
-    table.add_column("Field", no_wrap=True)
-    table.add_column("Value", justify="left")
+    table = Table(title=title) if Table is not None else None
+    if table is not None:
+        table.add_column("Field", no_wrap=True)
+        table.add_column("Value", justify="left")
 
     def format_value(obj: Any) -> str:
         """Recursive formatter for scientific display."""
@@ -96,6 +110,13 @@ def rich_show_fields(
             items = [f"{k}: {format_value(v)}" for k, v in obj.items()]
             return "{ " + ", ".join(items) + " }"
         return str(obj)
+
+    if table is None:
+        print(title)
+        for key in fields:
+            if key in data:
+                print(f"  {key}: {format_value(data[key])}")
+        return
 
     for key in fields:
         if key in data:
