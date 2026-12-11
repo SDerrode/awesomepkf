@@ -162,8 +162,14 @@ Results change for the cases below; each fix comes with a test that failed befor
 - `rich` and `chardet` are no longer required. Install the extras `[pretty]` (coloured tables) and
   `[encodings]` (detection of non-UTF-8 data files), or `[all]`. Without them, tables print as plain
   `key: value` lines and a data file that is not UTF-8 is read as latin-1.
+- Minimum versions raised to what the code needs: `numpy>=1.25` (`np.exceptions`, used in 13 places,
+  does not exist in 1.24) and `sympy>=1.14` (with 1.12 or 1.13, batch evaluation of
+  `model_x1_y1_ExpSaturant_classic` fails).
 
 ### Changed
+- CI runs the GUI tests (PyQt6, offscreen). The PyPI publish workflow now checks that the tag matches
+  the package version and runs the tests before building. Only a separate job, after the build
+  succeeds, holds the publishing token.
 - `experiments/`, with no change in results:
   - TSP §4 scripts no longer truncate x̂ and P before `compute_errors`, and they exit with status 1 when
     a run fails. The tables still print on the successful seeds.

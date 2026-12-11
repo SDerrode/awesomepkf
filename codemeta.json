@@ -21,13 +21,13 @@
   ],
   "developmentStatus": "active",
   "softwareRequirements": [
-    "numpy>=1.24",
+    "numpy>=1.25",
     "scipy>=1.10",
     "matplotlib>=3.7",
     "pandas>=2.0",
     "rich>=13.0",
     "chardet>=5.0",
-    "sympy>=1.12",
+    "sympy>=1.14",
     "tomli>=2.0;python_version<'3.11'"
   ],
   "keywords": [
