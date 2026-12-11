@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+import numpy as np
+
 __all__ = [
     "CovarianceTolerances",
     "InvertibleTolerances",
@@ -34,9 +36,11 @@ class CovarianceTolerances:
 class InvertibleTolerances:
     """Thresholds for an arbitrary invertible matrix."""
 
-    # Condition number (rcond)
+    # Condition number. FAIL only where float64 inversion is meaningless,
+    # cond * eps > 1 (the residual check below still catches a bad inverse);
+    # at 1e12 a perfectly usable R or Sigma aborted the run.
     condition_warn: float = 1e6
-    condition_fail: float = 1e12
+    condition_fail: float = 1.0 / float(np.finfo(float).eps)  # ~4.5e15
 
     # Minimum of (|det| / prod_i ||row_i||_2) ** (1 / (n - 1)), in [0, 1]:
     # invariant to scaling and to dimension (roughly 1 / cond for most matrices)

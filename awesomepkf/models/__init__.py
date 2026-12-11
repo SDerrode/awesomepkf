@@ -10,5 +10,8 @@ def apply_model_overrides(instance, overrides: dict) -> None:
         raise ParamError(
             f"Unknown parameter(s) {unknown} for model {instance.MODEL_NAME!r}."
         )
+    # shortcut: a scalar already baked into the symbolic g/f/h at construction
+    # (e.g. `a` of model_x1_y1_multiplicative) is set but has no effect; make
+    # it a constructor argument, or rebuild the expressions, when one is needed.
     for k, v in overrides.items():
         setattr(instance, k, v)

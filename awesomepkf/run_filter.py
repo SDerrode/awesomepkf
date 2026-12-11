@@ -115,7 +115,7 @@ def _parse_arguments(filter_name: str) -> tuple[argparse.Namespace, str]:
             args.sigma_set = cfg.sigma_set
         if "n_particles" in spec.requires and cfg.n_particles:
             args.n_particles = cfg.n_particles
-        # Numeric overrides applied later, on the runner.param.
+        # Numeric overrides, applied to the model when the runner builds it.
         args._config_overrides = dict(cfg.overrides)
 
     if spec.is_linear:
@@ -193,11 +193,10 @@ def run(filter_name: str) -> None:
         sigmaSet=getattr(args, "sigma_set", None),
         n_particles=getattr(args, "n_particles", None),
         options=options,
+        # Model scalars from --config: set on the model before the param is built
+        # (set on runner.param afterwards, they were silently ignored).
+        model_kwargs=getattr(args, "_config_overrides", None),
     )
-    # Apply scalar overrides loaded from --config (if any).
-    for key, val in getattr(args, "_config_overrides", {}).items():
-        if hasattr(runner.param, key):
-            setattr(runner.param, key, val)
 
     runner.run()
 

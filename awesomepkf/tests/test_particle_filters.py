@@ -282,6 +282,35 @@ def test_pf_uses_noise_cross_covariance():
                    NonLinear_PF(pn, n_particles=20000, sKey=1).process_N_data(None, iter(data))])
     err = np.abs(pf - kf)[1:].max()
     assert err < 0.08, f"PF vs exact KF with correlated noise: max error {err:.3f}"
+    # Prediction E[x_{k+1} | y_{0:k}]: it used to be the filtered mean at k (no propagation).
+    kf_pred = np.array([s[3].ravel()[0] for s in Linear_PKF(pl, sKey=3).process_N_data(None, iter(data))])
+    pf_pred = np.array([s[3].ravel()[0] for s in
+                        NonLinear_PF(pn, n_particles=20000, sKey=1).process_N_data(None, iter(data))])
+    err = np.abs(pf_pred - kf_pred)[1:].max()
+    assert err < 0.08, f"PF prediction vs exact KF: max error {err:.3f}"
+
+
+def test_ppf_prediction_matches_kalman():
+    """PPF prediction = sum_i w_i N(g_x(z_i), Q); it used to ignore weights and propagation."""
+    from awesomepkf.classes.linear_pkf import Linear_PKF
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.classes.param_nonlinear import ParamNonLinear
+    from awesomepkf.models.linear import ModelFactoryLinear
+
+    kw = dict(ModelFactoryLinear.create("model_x1_y1_AQ_pairwise").get_params())
+    kw.pop("dim_x"), kw.pop("dim_y")
+    pl = ParamLinear(0, 1, 1, **kw)
+    pn = ParamNonLinear(0, 1, 1, augmented=False, pairwiseModel=True,
+                        g=lambda z, w, dt=1: kw["A"] @ z + w, f=None, h=None,
+                        mQ=kw["mQ"], mz0=kw["mz0"], Pz0=kw["Pz0"], alpha=0.25, beta=2.0,
+                        kappa=0.0, lambda_=0.0, jacobiens_g=None)
+    data = Linear_PKF(pl, sKey=3).simulate_N_data(40)
+    kf = Linear_PKF(pl, sKey=3).process_N_data(None, iter(data))
+    ppf = NonLinear_PPF(pn, n_particles=20000, sKey=1).process_N_data(None, iter(data))
+    kf_pred = np.array([s[3].ravel()[0] for s in kf])[1:]
+    ppf_pred = np.array([s[3].ravel()[0] for s in ppf])[1:]
+    err = np.abs(ppf_pred - kf_pred).max()
+    assert err < 0.08, f"PPF prediction vs exact KF: max error {err:.3f}"
 
 
 def test_pf_rejects_param_linear():

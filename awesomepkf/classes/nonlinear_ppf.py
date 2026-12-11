@@ -20,7 +20,6 @@ from awesomepkf.utils.exceptions import (
     InvertibilityError,
     StepValidationError,
 )
-from awesomepkf.utils.numerics import EPS_ABS
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +132,7 @@ class NonLinear_PPF(_BaseParticleFilter):
             P_prime_x = CovarianceMatrix(P_prime_x).regularized(eps=cholesky_eps(P_prime_x))
 
         self._cached = {
+            "Q": Q,
             "R": R,
             "R_inv": R_inv,
             "MRinv": M @ R_inv,
@@ -281,38 +281,6 @@ class NonLinear_PPF(_BaseParticleFilter):
             particles_previous = particles_current.copy()
 
             # =========================
-            # PREDICTION
-            # =========================
-            Xkp1_predict: np.ndarray = np.mean(particles_current, axis=0)
-            diff = particles_current - Xkp1_predict
-            PXXkp1_predict: np.ndarray = np.einsum("tik,tjk->ij", diff, diff) / (
-                self.n_particles - 1
-            )
-            self._check_covariance(PXXkp1_predict, step.k, name="PXXkp1_predict")
-
-            # Nouvelle observation
-            try:
-                new_k, new_xkp1, new_ykp1 = next(generator)
-            except StopIteration:
-                return
-            # NaN observations would silently poison every particle weight
-            self._validate_observed_y(new_k, new_ykp1)
-
-            # =========================
-            # PROPAGATION via g (scalar data)
-            # =========================
-            # muxy: np.ndarray = np.array(
-            #     [
-            #         self.param.g(
-            #             np.vstack([p, step.ykp1]),
-            #             self.zeros_dim_xy_1,
-            #             self.dt,
-            #         )
-            #         for p in particles_previous
-            #     ]
-            # )
-
-            # =========================
             # PROPAGATION via g (vectorised)
             # =========================
             # particles_previous : (n_particles, dim_x, 1)
@@ -332,13 +300,32 @@ class NonLinear_PPF(_BaseParticleFilter):
                 bad = (~np.isfinite(muxy)).any(axis=(1, 2))
                 logger.debug(
                     "Step %d: muxy NaN/Inf in %d/%d particles",
-                    new_k, bad.sum(), self.n_particles,
+                    step.k + 1, bad.sum(), self.n_particles,
                 )
                 logger.debug(
                     "  particles_previous range: [%.3g, %.3g]",
                     particles_previous.min(), particles_previous.max(),
                 )
                 logger.debug("  step.ykp1: %s", step.ykp1.flatten())
+
+            # =========================
+            # PREDICTION — p(x_{k+1} | y_{0:k}) = sum_i w_i N(g_x(z_i), Q)
+            # =========================
+            mux = muxy[:, : self.dim_x, :]
+            Xkp1_predict: np.ndarray = np.einsum("n,nik->ik", weights, mux)
+            diff = mux - Xkp1_predict
+            PXXkp1_predict: np.ndarray = (
+                np.einsum("n,nik,njk->ij", weights, diff, diff) + self._cached["Q"]
+            )
+            self._check_covariance(PXXkp1_predict, step.k, name="PXXkp1_predict")
+
+            # Nouvelle observation
+            try:
+                new_k, new_xkp1, new_ykp1 = next(generator)
+            except StopIteration:
+                return
+            # NaN observations would silently poison every particle weight
+            self._validate_observed_y(new_k, new_ykp1)
 
             # =========================
             # INNOVATION
@@ -350,8 +337,10 @@ class NonLinear_PPF(_BaseParticleFilter):
             quad = np.matmul(innovations.transpose(0, 2, 1), tmp)
             exponents = -0.5 * quad.reshape(self.n_particles)
 
+            with np.errstate(divide="ignore"):
+                log_prev = np.log(weights)  # a zero weight stays dead (no floor)
             log_weights = (
-                np.log(np.maximum(weights, EPS_ABS))
+                log_prev
                 + exponents
                 + self._cached["log_norm_const"]
             )

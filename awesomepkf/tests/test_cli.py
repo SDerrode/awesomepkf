@@ -201,3 +201,17 @@ class TestCLIDataFile:
         f.write_text("X0,Y0\n0.0,0.1\nnan,0.3\n0.2,-0.2\n")
         assert _run_main("pkf", self._argv(str(f))) == 1
         assert "NaN in the true states" in capsys.readouterr().err
+
+
+def test_config_overrides_reach_the_model(tmp_path, monkeypatch):
+    """--config [model.overrides] used to be set on runner.param, where nothing read them."""
+    from awesomepkf.base_classes.filter_runner import FilterRunner
+
+    cfg = tmp_path / "s.toml"
+    cfg.write_text('[filter]\nname = "epkf"\n[model]\nname = "model_x1_y1_multiplicative"\n'
+                   '[model.overrides]\nq_y = 0.5\n')
+    seen = {}
+    monkeypatch.setattr(FilterRunner, "run", lambda self, i=0: seen.setdefault("mQ", self.param.mQ))
+    argv = ["awesomepkf-epkf", "--config", str(cfg), "--N", "5", "--verbose", "0"]
+    assert _run_main("epkf", argv) == 0
+    assert seen["mQ"][1, 1] == 0.5

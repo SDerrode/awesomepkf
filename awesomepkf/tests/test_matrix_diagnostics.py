@@ -105,3 +105,12 @@ def test_covariance_regularized_matches_regularize_output() -> None:
     direct = cov.regularized()
     detailed = cov.regularize().matrix_regularized
     np.testing.assert_allclose(direct, detailed, rtol=0.0, atol=1e-12)
+
+
+def test_invertible_matrix_inverts_cond_1e13() -> None:
+    # cond = 1e13 is ill-conditioned but invertible in float64; it used to FAIL (threshold 1e12).
+    M = np.array([[1.0, 0.0], [0.0, 1e-13]])
+    with pytest.warns(UserWarning, match="WARNING status"):
+        inv = InvertibleMatrix(M).inverse()
+    np.testing.assert_allclose(inv @ M, np.eye(2), atol=1e-12)
+    assert InvertibleMatrix(np.diag([1.0, 1e-17])).check().overall_status == Status.FAIL

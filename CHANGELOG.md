@@ -61,6 +61,29 @@ Results change for the cases below; each fix comes with a test that failed befor
   built from the symbolic `df/dt` and `dh/du`, which changes the EPKF/EPKS on non-additive models
   (`model_x1_y1_multiplicative_augmented`: `df/dt = diag(1, 1 + x²)`); additive models are unchanged
   except for `dh/du = 0` on noiseless observations, which multiplies a zero noise.
+- **PF and PPF reported a prediction that was not one**: `Xkp1_predict` / `PXXkp1_predict` were the
+  moments of the cloud *before* propagation, and the PPF ignored the weights. The PF now uses the
+  propagated cloud with the current weights; the PPF uses `Σ w_i N(g_x(z_i), Q)`, i.e. mean
+  `Σ w_i g_x(z_i)` and covariance spread + `Q`. Only the reported prediction changes: filtered
+  estimates, and the PPS smoothed estimates, do not depend on it. On a scalar linear model the
+  prediction error against the exact Kalman filter drops from 0.51 (PF) and 0.38 (PPF) to
+  Monte-Carlo level.
+- **PF and PPF revived dead particles**: the previous weights were floored at `EPS_ABS` before the log,
+  so a particle of weight 0 got weight `≈ 1e-12 × likelihood` back. A zero weight now stays zero.
+  Results change only when some weight underflowed to 0 between two resamplings.
+- **`--config` overrides were ignored** (CLI, GUI single run, `awesomepkf.gui.headless`): the values of
+  `[model.overrides]` were set on `runner.param` after the filter was built, where nothing read them.
+  They are now passed to the model factory (`model_kwargs`), as the Sensitivity sweep already did;
+  an unknown name raises `ParamError`. Shortcut: a scalar baked into the symbolic model at
+  construction (`a`, `b`, `c`, `d` of `model_x1_y1_multiplicative`, `KAPPA`, `R_MIN` of
+  `model_x2_y1_classic`…) still has no effect when overridden; constructor arguments (`q_y`…) do.
+- **Data files were read by column position**: a time or index column, or Y written before X, shifted
+  every value into the wrong slot (or raised a misleading "order" error). Columns are now picked by
+  name (`X*`, `Y*`); other columns are ignored, the Y dimension is checked when the file has no X.
+- **`InvertibleMatrix` refused matrices with condition number above 1e12**, which aborted runs whose
+  `R` (or `Σ`) is ill-conditioned but invertible in float64. The FAIL threshold is now `1/eps ≈ 4.5e15`
+  (the VAR guard uses the same bound); the inversion-residual check still catches a bad inverse.
+  Runs that used to abort between the two thresholds now complete.
 
 ---
 

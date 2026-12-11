@@ -34,7 +34,6 @@ from awesomepkf.utils.exceptions import (
     ParamError,
     StepValidationError,
 )
-from awesomepkf.utils.numerics import EPS_ABS
 
 logger = logging.getLogger(__name__)
 
@@ -248,16 +247,6 @@ class NonLinear_PF(_BaseParticleFilter):
         # --- Main loop ---
         while N is None or step.k < N:
 
-            # =========================
-            # PREDICTION — prior estimate before propagation
-            # =========================
-            Xkp1_predict: np.ndarray = np.average(
-                particles_current.squeeze(-1), axis=0, weights=weights
-            )[:, None]
-            dx_pred = particles_current.squeeze(-1) - Xkp1_predict.T
-            PXXkp1_predict: np.ndarray = (weights[:, None] * dx_pred).T @ dx_pred
-            self._check_covariance(PXXkp1_predict, step.k, name="PXXkp1_predict")
-
             # --- Fetch next observation ---
             try:
                 new_k, new_xkp1, new_ykp1 = next(generator)
@@ -290,6 +279,16 @@ class NonLinear_PF(_BaseParticleFilter):
                 )
 
             # =========================
+            # PREDICTION — p(x_{k+1} | y_{0:k}): propagated cloud, current weights
+            # =========================
+            Xkp1_predict: np.ndarray = np.average(
+                particles_propagated.squeeze(-1), axis=0, weights=weights
+            )[:, None]
+            dx_pred = particles_propagated.squeeze(-1) - Xkp1_predict.T
+            PXXkp1_predict: np.ndarray = (weights[:, None] * dx_pred).T @ dx_pred
+            self._check_covariance(PXXkp1_predict, new_k, name="PXXkp1_predict")
+
+            # =========================
             # LIKELIHOOD WEIGHTING — p(y_{k+1} | x_i^{k+1}) = N(y; h(x_i, 0), R)
             # =========================
             zeros_obs_noise = np.tile(
@@ -307,8 +306,10 @@ class NonLinear_PF(_BaseParticleFilter):
             quad = np.matmul(innovations.transpose(0, 2, 1), tmp)  # (N, 1, 1)
             exponents = -0.5 * quad.reshape(self.n_particles)
 
+            with np.errstate(divide="ignore"):
+                log_prev = np.log(weights)
             log_weights = (
-                np.log(np.maximum(weights, EPS_ABS))
+                log_prev  # a zero weight stays dead (no floor)
                 + exponents
                 + self._cached["log_norm_const"]
             )

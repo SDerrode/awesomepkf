@@ -285,41 +285,32 @@ def file_data_generator(
     Raises
     ------
     ValueError
-        If column order, ``dim_x``, or ``dim_y`` do not match expectations.
+        If ``dim_x`` or ``dim_y`` do not match the X / Y columns, or X has NaN.
     """
     df = read_unknown_file(filename, verbose=verbose)
-    dico = name_analysis(list(df.columns))
-    has_x_columns = dico["dim_x"] != 0
+    # Columns are picked by name, never by position: a time or index column,
+    # or Y written before X, used to shift every value into the wrong slot.
+    x_cols = [c for c in df.columns if str(c).startswith("X")]
+    y_cols = [c for c in df.columns if str(c).startswith("Y")]
+    if x_cols and len(x_cols) != dim_x:
+        raise ValueError(
+            f"Incorrect X dimension: expected {dim_x}, found {len(x_cols)}.\n"
+            f"Columns: {list(df.columns)}"
+        )
+    if len(y_cols) != dim_y:
+        raise ValueError(
+            f"Incorrect Y dimension: expected {dim_y}, found {len(y_cols)}.\n"
+            f"Columns: {list(df.columns)}"
+        )
 
-    if has_x_columns:
-        if not dico["correct"]:
-            raise ValueError(
-                f"X and Y columns are not in the expected order.\n"
-                f"Columns found: {list(df.columns)}"
-            )
-        if dico["dim_x"] != dim_x:
-            raise ValueError(
-                f"Incorrect X dimension: expected {dim_x}, found {dico['dim_x']}.\n"
-                f"Columns: {list(df.columns)}"
-            )
-        if dico["dim_y"] != dim_y:
-            raise ValueError(
-                f"Incorrect Y dimension: expected {dim_y}, found {dico['dim_y']}.\n"
-                f"Columns: {list(df.columns)}"
-            )
+    X = df[x_cols].to_numpy(dtype=float) if x_cols else None
+    Y = df[y_cols].to_numpy(dtype=float)
+    if X is not None and np.isnan(X).any():
+        rows = np.flatnonzero(np.isnan(X).any(axis=1))[:5].tolist()
+        raise ValueError(
+            f"NaN in the true states X at rows {rows}: errors would be NaN. "
+            "Remove the X columns to filter without ground truth."
+        )
 
-        x_nan = df.iloc[:, : dico["dim_x"]].isna().any(axis=1)
-        if x_nan.any():
-            raise ValueError(
-                f"NaN in the true states X at rows {list(x_nan[x_nan].index[:5])}: "
-                "errors would be NaN. Remove the X columns to filter without "
-                "ground truth."
-            )
-
-    for k, (_, row) in enumerate(df.iterrows()):
-        values = row.values.reshape(-1, 1)
-        if has_x_columns:
-            xkp1, ykp1 = np.split(values, [dico["dim_x"]])
-            yield k, xkp1, ykp1
-        else:
-            yield k, None, values
+    for k in range(len(df)):
+        yield k, (None if X is None else X[k][:, None]), Y[k][:, None]
