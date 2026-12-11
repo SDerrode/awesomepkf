@@ -151,10 +151,14 @@ class FilterRunner(BaseRunner):
 
         if mode == "from_file":
             kind = "Linear" if self.spec.is_linear else "NonLinear"
-            self.data_filename = str(
-                Path(self.datafile_dir)
-                / (data_filename if data_filename else f"data{kind}_{model_name}.csv")
-            )
+            path = Path(data_filename) if data_filename else None
+            # A path that exists as given (absolute or relative to the current
+            # directory) wins; otherwise the name is looked up in the data folder.
+            if path is None or not path.exists():
+                path = Path(self.datafile_dir) / (
+                    data_filename or f"data{kind}_{model_name}.csv"
+                )
+            self.data_filename = str(path)
         else:
             self.data_filename = None
 
@@ -244,7 +248,7 @@ class FilterRunner(BaseRunner):
                 raise
             except Exception as e:
                 raise FilterError(
-                    f"Filtering failed (file mode) for model {self.model_name!r}."
+                    f"Filtering failed (file mode) for model {self.model_name!r}: {e}"
                 ) from e
             history_filename = f"history_run_{self.spec.name}_file_{i}.pkl"
         else:
@@ -261,7 +265,9 @@ class FilterRunner(BaseRunner):
         if self.save_history:
             self._save_history(history_filename)
 
-        self._compute_errors()
+        # Real data has no true states: there is no error to compute.
+        if self.runner_instance.ground_truth:
+            self._compute_errors()
 
         if self.plot:
             self._plot_results()

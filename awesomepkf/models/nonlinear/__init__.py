@@ -26,6 +26,7 @@ import traceback
 from pathlib import Path
 from typing import ClassVar
 
+from awesomepkf.models import apply_model_overrides
 from awesomepkf.models.nonlinear.base_model_fxhx import BaseModelFxHx
 from awesomepkf.models.nonlinear.base_model_gxgy import BaseModelGxGy
 from awesomepkf.models.nonlinear.base_model_nonlinear import BaseModelNonLinear
@@ -158,6 +159,7 @@ class ModelFactoryNonLinear:
         attributes after build. This lets the Sensitivity tab sweep
         universal UPKF / UKF tuning knobs (alpha / beta / kappa) on any
         model without surfacing config/class distinctions to the user.
+        A name the model does not have raises ``ParamError``.
         """
         # 1. Registry first (config-driven, no constructor knobs)
         if name in NONLINEAR_CONFIGS:
@@ -165,9 +167,7 @@ class ModelFactoryNonLinear:
             builder_cls = _GENERIC_BUILDERS[spec.form]
             instance = builder_cls(spec)
             instance.MODEL_NAME = name
-            for k, v in kwargs.items():
-                if hasattr(instance, k):
-                    setattr(instance, k, v)
+            apply_model_overrides(instance, kwargs)
             return instance
 
         # 2. Fall back to class-based discovery
@@ -183,9 +183,7 @@ class ModelFactoryNonLinear:
         ctor_kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters and k != "self"}
         leftover    = {k: v for k, v in kwargs.items() if k not in ctor_kwargs}
         instance = model_cls(**ctor_kwargs)
-        for k, v in leftover.items():
-            if hasattr(instance, k):
-                setattr(instance, k, v)
+        apply_model_overrides(instance, leftover)
         return instance
 
     @classmethod

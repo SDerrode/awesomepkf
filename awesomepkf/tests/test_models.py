@@ -140,3 +140,15 @@ def test_jacobians_of_g_match_finite_differences(model_name):
         B_fd[:, j] = ((model.g(z, e, 1) - model.g(z, -e, 1)) / (2 * eps)).ravel()
     np.testing.assert_allclose(An, A_fd, atol=1e-5)
     np.testing.assert_allclose(Bn, B_fd, atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("factory", "name"),
+    [(ModelFactoryNonLinear, "model_x1_y1_pairwise"), (ModelFactoryLinear, "model_x1_y1_AQ_pairwise")],
+)
+def test_factory_rejects_unknown_override(factory, name):
+    from awesomepkf.utils.exceptions import ParamError
+
+    assert factory.create(name, alpha=0.5).alpha == 0.5
+    with pytest.raises(ParamError, match="alpah"):
+        factory.create(name, alpah=2.0)

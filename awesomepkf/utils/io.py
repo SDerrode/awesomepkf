@@ -308,6 +308,14 @@ def file_data_generator(
                 f"Columns: {list(df.columns)}"
             )
 
+        x_nan = df.iloc[:, : dico["dim_x"]].isna().any(axis=1)
+        if x_nan.any():
+            raise ValueError(
+                f"NaN in the true states X at rows {list(x_nan[x_nan].index[:5])}: "
+                "errors would be NaN. Remove the X columns to filter without "
+                "ground truth."
+            )
+
     for k, (_, row) in enumerate(df.iterrows()):
         values = row.values.reshape(-1, 1)
         if has_x_columns:

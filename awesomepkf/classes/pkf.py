@@ -242,7 +242,7 @@ class PKF:
         ParamError
             If ``N`` is not a strictly positive integer.
         """
-        self._validate_N(N)
+        self._validate_N(N, has_generator=False)
         return list(self._data_generation(N, u=u))
 
     def _normalise_control(self, u: np.ndarray | None) -> np.ndarray | None:
@@ -305,22 +305,31 @@ class PKF:
         return list(result)
 
     @staticmethod
-    def _validate_N(N: int | None) -> None:
+    def _validate_N(N: int | None, has_generator: bool = True) -> None:
         """
         Validate the ``N`` parameter shared by all filter variants.
 
         Parameters
         ----------
         N : int or None
-            Number of steps. Must be a strictly positive integer or ``None``.
+            Number of steps. Must be a strictly positive integer, or ``None``
+            to run until an external data generator is exhausted.
+        has_generator : bool
+            Whether an external data generator is supplied. Without one, the
+            internal simulator never ends, so ``N`` is required.
 
         Raises
         ------
         ParamError
-            If ``N`` is not a strictly positive integer or ``None``.
+            If ``N`` is not a strictly positive integer or ``None``, or if
+            ``N`` is ``None`` without an external data generator.
         """
         if not ((isinstance(N, int) and N > 0) or N is None):
             raise ParamError("N must be None or a strictly positive integer")
+        if N is None and not has_generator:
+            raise ParamError(
+                "N=None requires a data_generator: the internal simulator never ends"
+            )
 
     # ------------------------------------------------------------------
     # Data generation

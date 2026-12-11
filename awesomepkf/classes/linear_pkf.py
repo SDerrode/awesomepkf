@@ -138,7 +138,7 @@ class Linear_PKF(PKF):
         FilterError
             If an unexpected error occurs during the update step.
         """
-        self._validate_N(N)
+        self._validate_N(N, has_generator=data_generator is not None)
         self._reset_run_state()
 
         # print(f"self.param.pairwiseModel:={self.param.pairwiseModel:}")

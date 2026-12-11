@@ -168,3 +168,36 @@ class TestCLIStructure:
 
         # Sanity: the 6 filters we expect.
         assert set(FILTER_SPECS) == {"pkf", "epkf", "upkf", "ukf", "pf", "ppf"}
+
+
+# =====================================================================
+# Data files given on the command line
+# =====================================================================
+
+
+class TestCLIDataFile:
+
+    @staticmethod
+    def _argv(path: str) -> list[str]:
+        return [
+            "awesomepkf-pkf",
+            "--linear-model-name", "model_x1_y1_AQ_classic",
+            "--data-filename", path,
+            "--verbose", "0",
+        ]
+
+    def test_relative_path_and_y_only_file(self, tmp_path, monkeypatch):
+        # Real data: no X column. Before, the run crashed in the error computation.
+        (tmp_path / "y.csv").write_text("Y0\n" + "\n".join(["0.1", "0.3", "-0.2"] * 5))
+        monkeypatch.chdir(tmp_path)
+        assert _run_main("pkf", self._argv("y.csv")) == 0
+
+    def test_missing_file_exits_with_file_error(self, tmp_path, capsys):
+        assert _run_main("pkf", self._argv(str(tmp_path / "absent.csv"))) == 2
+        assert "[FILE ERROR]" in capsys.readouterr().err
+
+    def test_nan_in_true_states_is_rejected(self, tmp_path, capsys):
+        f = tmp_path / "xy.csv"
+        f.write_text("X0,Y0\n0.0,0.1\nnan,0.3\n0.2,-0.2\n")
+        assert _run_main("pkf", self._argv(str(f))) == 1
+        assert "NaN in the true states" in capsys.readouterr().err

@@ -15,6 +15,7 @@ Usage
 
 import numpy as np
 
+from awesomepkf.models import apply_model_overrides
 from awesomepkf.models.linear.base_model_linear import BaseModelLinear, LinearAmQ, LinearSigma
 from awesomepkf.models.linear.configs import LINEAR_CONFIGS
 
@@ -106,7 +107,8 @@ class ModelFactoryLinear:
         consumed during construction; the runner applies surviving keys as
         plain attributes on the resulting instance (this is how the
         Sensitivity tab sweeps universal UPKF / UKF tuning knobs such as
-        ``alpha`` / ``beta`` / ``kappa`` on linear models).
+        ``alpha`` / ``beta`` / ``kappa`` on linear models). A name the model
+        does not have raises ``ParamError``.
         """
         key = name.strip()
         if key not in LINEAR_CONFIGS:
@@ -123,11 +125,7 @@ class ModelFactoryLinear:
             )
         instance = _BUILDERS[variant](cfg)
         instance.MODEL_NAME = key
-        # Soft post-construction overrides (only attributes that already exist
-        # on the instance are touched; unknown names are silently ignored).
-        for k, v in kwargs.items():
-            if hasattr(instance, k):
-                setattr(instance, k, v)
+        apply_model_overrides(instance, kwargs)
         return instance
 
     @classmethod

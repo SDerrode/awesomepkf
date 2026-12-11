@@ -150,6 +150,7 @@ _ERROR_TABLE: tuple[tuple[type[Exception], str, int], ...] = (
     (FilterError,    "FILTER ERROR",    1),
     (PKFError,       "PKF ERROR",       1),
     (ValueError,     "PARAMETER ERROR", 2),
+    (OSError,        "FILE ERROR",      2),
     (RuntimeError,   "RUNTIME ERROR",   3),
 )
 

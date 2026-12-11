@@ -64,6 +64,24 @@ Results change for the cases below; each fix comes with a test that failed befor
 
 ---
 
+### Changed
+Behaviour on bad input or in crash paths only; no numerical result changes.
+- `N=None` without a `data_generator` raises `ParamError` (`simulate_N_data`, `process_N_data` and
+  every filter's `process_filter`): the internal simulator never ends, so the call used to loop forever.
+  `N=None` with an external generator is unchanged.
+- The model factories (`ModelFactoryLinear.create`, `ModelFactoryNonLinear.create`, hence
+  `FilterRunner(model_kwargs=…)`) raise `ParamError` on an override the model does not have, instead of
+  ignoring it silently (`alpah=2.0` used to do nothing).
+- `FilterRunner.run()` on a data file without X columns (real data) no longer crashes after filtering:
+  the error computation, which needs the true states, is skipped.
+- CLI `--data-filename`: a path that exists as given (absolute, or relative to the current directory) is
+  used as is; otherwise the name is looked up in `data/datafile/` as before. A missing file now exits
+  with `[FILE ERROR]` (code 2) instead of a traceback. NaN in the X columns of a data file is rejected
+  with a clear message (it made every error NaN), and file-reading errors keep their cause in the
+  `FilterError` message.
+- Removed an unreachable "underflow after exp" branch in the particle-filter weight normalisation
+  (the largest normalised weight is 1, so the total cannot underflow).
+
 ## [2.18.1] - 2026-12-04
 
 Documentation and maintenance release: no change in filtering or smoothing results.

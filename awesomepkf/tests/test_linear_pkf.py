@@ -193,3 +193,18 @@ class TestParamLinearSingleSourceOfTruth:
         for r, o in zip(ref, out, strict=True):
             assert np.array_equal(r[3], o[3])   # predicted mean
             assert np.array_equal(r[4], o[4])   # filtered mean
+
+
+def test_N_none_requires_a_data_generator():
+    # The internal simulator never ends: N=None without a generator used to loop forever.
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.models.linear import ModelFactoryLinear
+
+    params = ModelFactoryLinear.create("model_x1_y1_AQ_pairwise").get_params().copy()
+    f = Linear_PKF(ParamLinear(0, params.pop("dim_x"), params.pop("dim_y"), **params), sKey=0)
+    with pytest.raises(ParamError, match="requires a data_generator"):
+        f.process_N_data(None)
+    with pytest.raises(ParamError, match="requires a data_generator"):
+        f.simulate_N_data(None)
+    data = f.simulate_N_data(5)
+    assert len(f.process_N_data(None, iter(data))) == len(data)

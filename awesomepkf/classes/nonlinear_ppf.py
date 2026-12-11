@@ -243,7 +243,7 @@ class NonLinear_PPF(_BaseParticleFilter):
         FilterError
             If an unexpected error occurs during filtering.
         """
-        self._validate_N(N)
+        self._validate_N(N, has_generator=data_generator is not None)
         self._reset_run_state()
 
         generator = (

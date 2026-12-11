@@ -200,8 +200,8 @@ class _BaseParticleFilter(PKF):
     def _safe_normalize_log_weights(self, log_weights: np.ndarray) -> np.ndarray:
         """Normalise log-weights in a numerically stable way.
 
-        Handles NaN (likelihood overflow), total degeneracy (all -inf),
-        and extreme underflow after exp. Tracks consecutive total
+        Handles NaN (likelihood overflow) and total degeneracy (all -inf).
+        Tracks consecutive total
         degeneracies in ``self._consecutive_degeneracies`` and escalates
         the log severity once
         :data:`DEGENERACY_ESCALATE_AFTER` is exceeded — a sustained run of
@@ -220,11 +220,9 @@ class _BaseParticleFilter(PKF):
         max_lw = np.max(log_weights[finite_mask])
         log_weights = np.where(finite_mask, log_weights - max_lw, -np.inf)
 
+        # The largest weight is exp(0) = 1, so the total is >= 1: no underflow.
         weights = np.exp(log_weights)
         total = weights.sum()
-
-        if not np.isfinite(total) or total <= 0.0:
-            return self._degenerate_uniform(log_weights, "underflow after exp")
 
         # Successful normalisation — reset the run counter.
         self._consecutive_degeneracies = 0
