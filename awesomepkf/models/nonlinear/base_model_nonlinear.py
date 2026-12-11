@@ -4,6 +4,7 @@ import contextlib
 from pathlib import Path
 
 import numpy as np
+import sympy as sp
 
 from awesomepkf.classes.seed_generator import SeedGenerator
 from awesomepkf.utils.exceptions import NumericalError
@@ -157,6 +158,15 @@ class BaseModelNonLinear:
         constant = np.array(f, dtype=float)
         return lambda *args: constant
 
+    @classmethod
+    def _lambdify(cls, symbols, matrix):
+        """Lambdify a SymPy matrix as a flat list of entries (row-major).
+
+        A flat list lets one call evaluate a whole batch: each entry comes
+        back as an array over the batch, or as a scalar when it is constant.
+        """
+        return cls._wrap_lambdify(sp.lambdify(symbols, list(matrix), "numpy"))
+
     # ------------------------------------------------------------------
     def _safe_eval(self, label, lambda_fn, build_args, output_shape, x):
         """
@@ -173,7 +183,8 @@ class BaseModelNonLinear:
             Output of ``sp.lambdify(...)`` (after ``_wrap_lambdify``).
         build_args : Callable[[int | None], tuple]
             Returns the positional arguments for ``lambda_fn`` at batch
-            index ``i`` (3D case) or ``None`` (2D case).
+            batch slice ``i`` (3D case: one ``(N,)`` array per symbol) or
+            ``None`` (2D case).
         output_shape : tuple[int, ...]
             Shape of one evaluation result (e.g. ``(dim_x, 1)``).
         x : np.ndarray
@@ -195,13 +206,14 @@ class BaseModelNonLinear:
                     return np.array(
                         lambda_fn(*build_args(None)), dtype=float
                     ).reshape(output_shape)
+                # One call for the whole batch: build_args(slice) passes each
+                # symbol as an (N,) column; constant entries come back scalar.
                 N = x.shape[0]
-                out = np.empty((N, *output_shape))
-                for i in range(N):
-                    out[i] = np.array(
-                        lambda_fn(*build_args(i)), dtype=float
-                    ).reshape(output_shape)
-                return out
+                cols = [
+                    np.broadcast_to(np.asarray(v, dtype=float), (N,))
+                    for v in lambda_fn(*build_args(slice(None)))
+                ]
+                return np.stack(cols, axis=1).reshape(N, *output_shape)
         except FloatingPointError as e:
             raise NumericalError(
                 f"[{self.__class__.__name__}] {label}: numerical error: {e}"

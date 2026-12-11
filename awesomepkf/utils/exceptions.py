@@ -40,10 +40,6 @@ class _StepMixin:
 
     step: int  # declared here for static analysis tools
 
-    def _step_repr(self) -> str:
-        """Retourne la partie step du repr, factorisée."""
-        return f"step={self.step}"
-
 
 # ---------------------------------------------------------------------------
 # Root

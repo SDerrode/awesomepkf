@@ -78,13 +78,13 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         """Builds the argument tuple (x, t) for lambdify."""
         if i is None:
             return tuple(x[:, 0]) + tuple(t[:, 0])
-        return tuple(x[i, :, 0]) + tuple(t[i, :, 0])
+        return tuple(x[i, :, 0].T) + tuple(t[i, :, 0].T)
 
     def _args_hx(self, x, u, i=None):
         """Builds the argument tuple (x, u) for lambdify."""
         if i is None:
             return tuple(x[:, 0]) + tuple(u[:, 0])
-        return tuple(x[i, :, 0]) + tuple(u[i, :, 0])
+        return tuple(x[i, :, 0].T) + tuple(u[i, :, 0].T)
 
     # ------------------------------------------------------------------
     def _build_symbolic_model(self):
@@ -140,12 +140,12 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         # Note: if an expression is constant (e.g. H = [0,1] for hx = x[-1]),
         # lambdify returns an ndarray instead of a callable.
         # We normalise via _wrap_lambdify to guarantee a callable in all cases.
-        self._fx_num = self._wrap_lambdify(sp.lambdify(sx_t + st_t, self._sfx, "numpy"))
-        self._hx_num = self._wrap_lambdify(sp.lambdify(sx_t + su_t, self._shx, "numpy"))
-        self._A_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sA, "numpy"))
-        self._H_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sH, "numpy"))
-        self._Ft_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sFt, "numpy"))
-        self._Hu_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sHu, "numpy"))
+        self._fx_num = self._lambdify(sx_t + st_t, self._sfx)
+        self._hx_num = self._lambdify(sx_t + su_t, self._shx)
+        self._A_num = self._lambdify(sx_t, self._sA)
+        self._H_num = self._lambdify(sx_t, self._sH)
+        self._Ft_num = self._lambdify(sx_t, self._sFt)
+        self._Hu_num = self._lambdify(sx_t, self._sHu)
 
     # ------------------------------------------------------------------
     # Internal numerical evaluations
@@ -202,7 +202,7 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         return self._safe_eval(
             "_eval_A",
             self._A_num,
-            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0]),
+            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0].T),
             (self.dim_x, self.dim_x),
             x,
         )
@@ -216,7 +216,7 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         return self._safe_eval(
             "_eval_H",
             self._H_num,
-            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0]),
+            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0].T),
             (self.dim_y, self.dim_x),
             x,
         )
@@ -226,7 +226,7 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         return self._safe_eval(
             "_eval_Ft",
             self._Ft_num,
-            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0]),
+            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0].T),
             (self.dim_x, self.dim_x),
             x,
         )
@@ -236,7 +236,7 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         return self._safe_eval(
             "_eval_Hu",
             self._Hu_num,
-            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0]),
+            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0].T),
             (self.dim_y, self.dim_y),
             x,
         )

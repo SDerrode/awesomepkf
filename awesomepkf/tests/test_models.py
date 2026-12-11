@@ -152,3 +152,24 @@ def test_factory_rejects_unknown_override(factory, name):
     assert factory.create(name, alpha=0.5).alpha == 0.5
     with pytest.raises(ParamError, match="alpah"):
         factory.create(name, alpah=2.0)
+
+
+@pytest.mark.parametrize("name", ModelFactoryNonLinear.list_models())
+def test_batch_evaluation_matches_one_by_one(name):
+    """g (and f, h, the Jacobians of FxHx models) on a batch = stacked single evaluations.
+
+    The batch is evaluated in one lambdify call (it used to loop over the particles).
+    """
+    model = ModelFactoryNonLinear.create(name)
+    rng = np.random.default_rng(0)
+    z = 0.3 * rng.normal(size=(7, model.dim_xy, 1))
+    w = 0.1 * rng.normal(size=(7, model.dim_xy, 1))
+    g = model.get_params()["g"]
+    np.testing.assert_allclose(g(z, w, 1), np.stack([g(z[i], w[i], 1) for i in range(7)]),
+                               rtol=1e-12, atol=1e-14)
+    x = z[:, : model.dim_x]
+    for ev in ("_eval_A", "_eval_H", "_eval_Ft", "_eval_Hu"):
+        if hasattr(model, ev):
+            fn = getattr(model, ev)
+            np.testing.assert_allclose(fn(x), np.stack([fn(x[i]) for i in range(7)]),
+                                       rtol=1e-12, atol=1e-14)

@@ -121,10 +121,10 @@ class BaseModelGxGy(BaseModelNonLinear, ABC):
         # Note: if an expression is constant (e.g. Bn = I for additive noise),
         # lambdify returns an ndarray instead of a callable.
         # We normalise via _wrap_lambdify to guarantee a callable in all cases.
-        self._gx_num = self._wrap_lambdify(sp.lambdify(all_syms, self._sgx, "numpy"))
-        self._gy_num = self._wrap_lambdify(sp.lambdify(all_syms, self._sgy, "numpy"))
-        self._An_num = self._wrap_lambdify(sp.lambdify(all_syms, self._sAn, "numpy"))
-        self._Bn_num = self._wrap_lambdify(sp.lambdify(all_syms, self._sBn, "numpy"))
+        self._gx_num = self._lambdify(all_syms, self._sgx)
+        self._gy_num = self._lambdify(all_syms, self._sgy)
+        self._An_num = self._lambdify(all_syms, self._sAn)
+        self._Bn_num = self._lambdify(all_syms, self._sBn)
 
     # ------------------------------------------------------------------
     # Internal numerical evaluations
@@ -134,11 +134,12 @@ class BaseModelGxGy(BaseModelNonLinear, ABC):
         """Builds the argument tuple for lambdify at index i (batch) or 2D."""
         if i is None:
             return tuple(x[:, 0]) + tuple(y[:, 0]) + tuple(t[:, 0]) + tuple(u[:, 0])
+        # .T: for a batch slice i, one (N,) column per symbol
         return (
-            tuple(x[i, :, 0])
-            + tuple(y[i, :, 0])
-            + tuple(t[i, :, 0])
-            + tuple(u[i, :, 0])
+            tuple(x[i, :, 0].T)
+            + tuple(y[i, :, 0].T)
+            + tuple(t[i, :, 0].T)
+            + tuple(u[i, :, 0].T)
         )
 
     def _eval_gx(self, x, y, t, u):

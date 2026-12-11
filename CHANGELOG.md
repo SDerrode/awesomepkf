@@ -111,6 +111,14 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   need the inverse of that prior, raise `ParamError` naming RTS, BF and MBF instead of a bare
   `LinAlgError: Singular matrix`; the VAR error says the same. Results of runs that used to complete
   are unchanged.
+- Faster particle filters: the nonlinear models evaluate `g`, `f`, `h` and their Jacobians on a whole
+  batch of particles in one call (they looped over the particles in Python). PF/PPF runs are 3 to 40
+  times faster; results agree to round-off (≤ 2e-15 on the shipped models).
+- Faster `Linear_PKF`: the per-step covariance and invertibility checks take an exact fast path when
+  the matrix is clearly valid (same verdict as the full diagnostic report, which is still built
+  otherwise). Results are bit-identical.
+- Removed dead code: `awesomepkf/classes/history_tracker/_demo.py` and the unused private
+  `_step_repr` of the step-aware exceptions.
 
 ## [2.18.1] - 2026-12-04
 

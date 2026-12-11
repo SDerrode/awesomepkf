@@ -12,6 +12,10 @@ from scipy.linalg import LinAlgError, cho_factor, cho_solve
 # Local imports
 from awesomepkf.classes.history_tracker import HistoryTracker
 from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, InvertibleMatrix
+from awesomepkf.classes.matrix_diagnostics.tolerances import (
+    CovarianceTolerances,
+    InvertibleTolerances,
+)
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.classes.seed_generator import SeedGenerator
@@ -25,6 +29,8 @@ from awesomepkf.utils.exceptions import (
 )
 
 logger = logging.getLogger(__name__)
+_COV_TOL = CovarianceTolerances()  # the defaults CovarianceMatrix uses
+_INV_TOL = InvertibleTolerances()  # the defaults InvertibleMatrix uses
 
 __all__ = ["PKF", "PKFStep"]
 
@@ -474,6 +480,21 @@ class PKF:
         if self.param.augmented:
             return
 
+        # Fast path, same verdict as the full report: a covariance is valid iff
+        # it is symmetric (within symmetry_fail), its diagonal is positive and
+        # its smallest eigenvalue is above eigenvalue_fail (the condition number
+        # never invalidates it). Building the full report took most of the
+        # filter's time.
+        tol = _COV_TOL
+        scale = np.max(np.abs(mat))
+        if (
+            scale > 0
+            and np.max(np.abs(mat - mat.T)) / scale <= tol.symmetry_fail
+            and np.all(np.diag(mat) > tol.diagonal_fail)
+            and np.linalg.eigvalsh(0.5 * (mat + mat.T))[0] > tol.eigenvalue_fail
+        ):
+            return
+
         report = CovarianceMatrix(mat).check()
         if not report.is_ok and not report.is_valid:
             if self.strict_covariance:
@@ -540,6 +561,14 @@ class PKF:
         InvertibilityError
             If the matrix is not invertible (FAIL status).
         """
+        # Fast path: below condition_warn no check of the full report can FAIL
+        # (Hadamard ratio >= 1/cond > det_fail, residual ~ n cond eps << residual_fail,
+        # full numerical rank), so the verdict is the same at a fraction of the cost.
+        if mat.ndim == 2 and mat.shape[0] == mat.shape[1]:
+            sv = np.linalg.svd(mat, compute_uv=False)
+            if np.all(np.isfinite(sv)) and sv[-1] > 0 and sv[0] < _INV_TOL.condition_warn * sv[-1]:
+                return True
+
         report = InvertibleMatrix(mat).check()
 
         if not report.is_ok and not report.is_valid:
