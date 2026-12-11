@@ -33,6 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[model.overrides]` reach the model (see Fixed). Tests in `awesomepkf/gui/tests/` (pytest-qt).
 
 ### Fixed
+- Lotka-Volterra models (`model_x1_y1_LotkaVolterra_pairwise` / `_augmented`). **Results change for these
+  models.**
+  - The constants are now the C1 set described in tutorial 05, with equilibrium (0.47, 26.7) and a cycle of
+    about 20 steps. The code used another set, with a cycle of about 700 steps.
+  - The noise variances drop from 0.40 / 0.44 to 0.01, so the cycle is no longer swamped by the noise.
+  - The augmented model now uses the same Suris integrator as the pairwise one, instead of an explicit
+    Euler scheme, which is unstable at these rates. It now describes the same process.
+  - Over 5 seeds and 300 steps, the median NEES of EPKF/UPKF/UKF goes from 24 (EPKF) or inf (UPKF) to 1.03,
+    and the augmented model no longer fails (2 failures out of 5 before).
+  - A test checks that the augmented model reproduces the pairwise one.
 Results change for the cases below; each fix comes with a test that failed before it.
 - **PF, PPF and PPS ignored `y_0` when they started the particle cloud**: the particles were drawn
   from the prior `p(x_0)` with uniform weights, while `x_0` and `y_0` are correlated in `Pz0` for
@@ -154,6 +164,9 @@ Results change for the cases below; each fix comes with a test that failed befor
   `key: value` lines and a data file that is not UTF-8 is read as latin-1.
 
 ### Changed
+- `model_x1_y1_Gordon_classic` is renamed `model_x1_y1_GordonTI_classic`. Its forcing `8 cos(1.2 k)` is
+  frozen at `k = dt`, so it is a time-invariant variant of the Gordon et al. (1993) benchmark, not the
+  benchmark itself. The old name still works with a `DeprecationWarning` and is no longer listed.
 Behaviour on bad input or in crash paths only; no numerical result changes.
 - `N=None` without a `data_generator` raises `ParamError` (`simulate_N_data`, `process_N_data` and
   every filter's `process_filter`): the internal simulator never ends, so the call used to loop forever.

@@ -82,7 +82,7 @@ def test_particle_filter_reports_no_nis(qtbot):
     """PF stores an innovation at k=0 only: NIS must be "na", not a fake 0."""
     from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
 
-    job = FilterJob(filter_name="pf", model_name="model_x1_y1_Gordon_classic",
+    job = FilterJob(filter_name="pf", model_name="model_x1_y1_GordonTI_classic",
                     mode="simulation", n_steps=20, seed=0, n_particles=100)
     worker = FilterWorker(job)
     captured: list[dict] = []

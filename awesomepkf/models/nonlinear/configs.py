@@ -62,7 +62,11 @@ def _sm_expsaturant(sx, st, su):
 
 
 def _sm_gordon_factory(dt: float = 1.0) -> Callable:
-    """Returns a symbolic_model closure with the dt parameter baked in."""
+    """Time-invariant variant of the Gordon et al. (1993) benchmark.
+
+    The original forcing ``8 cos(1.2 k)`` depends on the step ``k``; here it is
+    the constant ``8 cos(1.2 dt)``, since models have no access to ``k``.
+    """
     cos_term = 8 * float(np.cos(1.2 * dt))
 
     def _sm(sx, st, su):
@@ -149,9 +153,11 @@ def _sm_x1_y1_sincoupling(sx, sy, st, su):
 
 # Lotka-Volterra needs both a custom symbolic_model (with class consts)
 # AND a custom init_hook for mQ/mz0 around the equilibrium point.
+# Parameter set C1: equilibrium (GAMMA/DELTA, ALPHA/BETA) ≈ (0.47, 26.7), cycle of ~20 steps.
+# SIGMAX, SIGMAY: variances of the log-normal noises, small enough for the cycle to show.
 _LV = {
-    "ALPHA": 0.00312, "BETA": 0.00014, "GAMMA": 0.02534, "DELTA": 0.01175,
-    "SIGMAX": 0.39668, "SIGMAY": 0.43850, "DT": 1.0,
+    "ALPHA": 0.27503, "BETA": 0.01030, "GAMMA": 0.35974, "DELTA": 0.76738,
+    "SIGMAX": 0.01, "SIGMAY": 0.01, "DT": 1.0,
 }
 
 
@@ -190,7 +196,9 @@ NONLINEAR_CONFIGS: dict[str, NonLinearSpec] = {
     "model_x1_y1_ExpSaturant_classic": NonLinearSpec(
         dim_x=1, dim_y=1, form="fxhx", symbolic_model=_sm_expsaturant,
     ),
-    "model_x1_y1_Gordon_classic": NonLinearSpec(
+    # Gordon et al. (1993) benchmark with the forcing 8 cos(1.2 k) frozen at k = dt:
+    # a constant offset, so the model is time-invariant (TI).
+    "model_x1_y1_GordonTI_classic": NonLinearSpec(
         dim_x=1, dim_y=1, form="fxhx", symbolic_model=_sm_gordon_factory(dt=1.0),
     ),
     "model_x2_y1_Rapport_classic": NonLinearSpec(

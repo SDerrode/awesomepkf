@@ -205,6 +205,7 @@ def test_underflow_is_not_a_numerical_error():
     ("model_x2_y1_augmented", "model_x2_y1_pairwise"),
     ("model_x2_y2_augmented", "model_x2_y2_pairwise"),
     ("model_x1_y1_multiplicative_augmented", "model_x1_y1_multiplicative"),
+    ("model_x1_y1_LotkaVolterra_augmented", "model_x1_y1_LotkaVolterra_pairwise"),
 ])
 def test_augmented_model_reproduces_its_pairwise_base(augmented, base):
     """g_aug([x; y; y], [t; u; 0]) = [g(x, y; t, u); y_next]. The augmented models are built by
@@ -218,3 +219,12 @@ def test_augmented_model_reproduces_its_pairwise_base(augmented, base):
     g_aug, g = ma.g(z_aug, noise_aug, 1.0), mb.g(z, noise, 1.0)
     np.testing.assert_allclose(g_aug[: mb.dim_xy], g, rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(g_aug[mb.dim_xy:], g[mb.dim_x:], rtol=1e-12, atol=1e-12)
+
+
+def test_old_gordon_name_still_builds_the_model_with_a_warning():
+    from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
+    with pytest.warns(DeprecationWarning, match="GordonTI"):
+        old = ModelFactoryNonLinear.create("model_x1_y1_Gordon_classic")
+    assert old.MODEL_NAME == "model_x1_y1_GordonTI_classic"
+    assert "model_x1_y1_Gordon_classic" not in ModelFactoryNonLinear.list_models()

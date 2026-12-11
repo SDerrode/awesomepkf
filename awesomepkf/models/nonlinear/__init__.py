@@ -23,6 +23,7 @@ import importlib
 import inspect
 import pkgutil
 import traceback
+import warnings
 from pathlib import Path
 from typing import ClassVar
 
@@ -68,6 +69,9 @@ class _FuncModelGxGy(_FromSpec, BaseModelGxGy):
     def symbolic_model(self, sx, sy, st, su):
         return self._spec.symbolic_model(sx, sy, st, su)
 
+
+# Old model name -> new name, accepted by ``create`` with a DeprecationWarning.
+_DEPRECATED_NAMES = {"model_x1_y1_Gordon_classic": "model_x1_y1_GordonTI_classic"}
 
 _GENERIC_BUILDERS = {
     "fxhx": _FuncModelFxHx,
@@ -151,6 +155,15 @@ class ModelFactoryNonLinear:
         model without surfacing config/class distinctions to the user.
         A name the model does not have raises ``ParamError``.
         """
+        if name in _DEPRECATED_NAMES:
+            new = _DEPRECATED_NAMES[name]
+            warnings.warn(
+                f"Model '{name}' is renamed '{new}'; the old name will be removed.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            name = new
+
         # 1. Registry first (config-driven, no constructor knobs)
         if name in NONLINEAR_CONFIGS:
             spec = NONLINEAR_CONFIGS[name]
