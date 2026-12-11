@@ -179,6 +179,18 @@ class TestNonLinearPPSMonteCarloConvergence:
             f"PPS(n_p={N_PARTICLES_MC}) deviates from PKS by RMS={rms:.4f}"
         )
 
+    def test_first_steps_use_y0(self):
+        """The particle cloud must start from p(x_0 | y_0), not from the prior p(x_0):
+        on ``model_x1_y1_Sigma_pairwise`` (x_0, y_0 correlated in Pz0) the early
+        smoothed means must match the exact PKS, which conditions on y_0."""
+        pl = ParamLinear.from_model(ModelFactoryLinear.create("model_x1_y1_Sigma_pairwise"))
+        data = Linear_PKS(pl, sKey=SEED).simulate_N_data(30)
+        xs_pks = np.array([r[5].ravel() for r in Linear_PKS(pl, sKey=SEED).process_N_data_smoother(None, iter(data))])
+        pps = NonLinear_PPS(pl, n_particles=4000, sKey=1)
+        xs_pps = np.array([r[5].ravel() for r in pps.process_N_data_smoother(None, iter(data))])
+        err = np.abs(xs_pps - xs_pks)[:3].max()
+        assert err < 0.06, f"PPS vs PKS on the first 3 steps: max error {err:.3f}"
+
 
 class TestNonLinearPPSEdgeCases:
 

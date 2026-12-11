@@ -250,8 +250,10 @@ def pmm_to_linear_params(params: PMMParams) -> dict[str, np.ndarray]:
     The pairwise state is ``z = (X, Y)`` of dimension 2. The transition is
     ``A = Q2 @ Q1^{-1}`` with ``Q1 = [[1, b], [b, 1]]`` and
     ``Q2 = [[a, e], [d, c]]``; the process-noise covariance is
-    ``mQ = Q1 - A @ Q2.T``; ``B`` is the principal (symmetric) square root of
-    ``mQ`` so that ``B @ B.T = mQ``; the initial mean is zero and ``Pz0 = Q1``.
+    ``mQ = Q1 - A @ Q2.T``; ``B`` is the identity, because the library uses
+    ``B @ mQ @ B.T`` as the process covariance (``z' = A z + B w``,
+    ``w ~ N(0, mQ)``); the initial mean is zero and ``Pz0 = Q1``, the
+    stationary covariance.
 
     Returns
     -------
@@ -269,14 +271,9 @@ def pmm_to_linear_params(params: PMMParams) -> dict[str, np.ndarray]:
         raise NumericalError(f"Invalid PMM parameters: {params}")
     _, Q1, _, A_mat, BBt = decomposed
 
-    # Symmetric PSD square root via eigendecomposition: B = V @ diag(√λ) @ Vᵀ.
-    # Valid because _decompose guarantees BBt is strictly PD (λ > eps).
-    w, V = LA.eigh(BBt)
-    B_mat = (V * np.sqrt(w)) @ V.T
-
     return {
         "A": A_mat,
-        "B": B_mat,
+        "B": np.eye(2),
         "mQ": BBt,
         "mz0": np.zeros((2, 1)),
         "Pz0": Q1.copy(),

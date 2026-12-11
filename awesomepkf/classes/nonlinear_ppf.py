@@ -253,19 +253,15 @@ class NonLinear_PPF(_BaseParticleFilter):
         # Pre-computation of constants — raises InvertibilityError or CovarianceError
         self._precompute()
 
-        # Initialisation of particles and weights
-        particles_current: np.ndarray = self._randParticles.rng.multivariate_normal(
-            self.mz0[: self.dim_x].flatten(),
-            self.Pz0[: self.dim_x, : self.dim_x],
-            self.n_particles,
-        )
-        particles_current = particles_current[..., np.newaxis]
-        weights: np.ndarray = np.full(self.n_particles, 1.0 / self.n_particles)
-
         # --- First estimate -----------------------------------------------------------
         step = self._firstEstimate(generator)
         if step.xkp1 is None:
             self.ground_truth = False
+
+        # Particles drawn from p(x_0 | y_0) — exact, z_0 being Gaussian — so the
+        # cloud starts from the same conditional as the first estimate.
+        particles_current: np.ndarray = self._sample_first_cloud(step)
+        weights: np.ndarray = np.full(self.n_particles, 1.0 / self.n_particles)
 
         # Particle smoothers (e.g. NonLinear_PPS / FFBSm) need access to the
         # per-step particle cloud + weights. ``store_particles=True`` attaches

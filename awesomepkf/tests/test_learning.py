@@ -39,13 +39,14 @@ REF_PARAMS = PMMParams(A_REF, B_REF, C_REF, D_REF, E_REF)
 def _simulate_pmm(params: PMMParams, n_steps: int, seed: int) -> np.ndarray:
     """Generate a length-``n_steps`` trajectory of the pairwise state (X, Y)."""
     kw = pmm_to_linear_params(params)
-    A, B, Pz0 = kw["A"], kw["B"], kw["Pz0"]
+    A, B, mQ, Pz0 = kw["A"], kw["B"], kw["mQ"], kw["Pz0"]
     rng = np.random.default_rng(seed)
     z = rng.multivariate_normal(np.zeros(2), Pz0).reshape(2, 1)
     traj = np.empty((n_steps, 2))
     traj[0] = z.ravel()
+    # Same convention as the library simulator: z' = A z + B w with w ~ N(0, mQ).
     for k in range(1, n_steps):
-        w = rng.standard_normal((2, 1))
+        w = rng.multivariate_normal(np.zeros(2), mQ).reshape(2, 1)
         z = A @ z + B @ w
         traj[k] = z.ravel()
     return traj
@@ -127,15 +128,17 @@ class TestPmmToLinearParams:
         assert kw["mz0"].shape == (2, 1)
         assert kw["Pz0"].shape == (2, 2)
 
-    def test_B_squared_recovers_mQ(self):
-        kw = pmm_to_linear_params(REF_PARAMS)
-        # sqrtm gives the symmetric square root: B @ B == B @ B.T == mQ.
-        np.testing.assert_allclose(kw["B"] @ kw["B"].T, kw["mQ"], atol=1e-10)
+    def test_model_is_stationary_at_Pz0(self):
+        """The filter's process covariance is B·mQ·Bᵀ: with these kwargs the
+        stationary covariance A Pz0 Aᵀ + B mQ Bᵀ must give back Pz0 = Q1."""
+        from awesomepkf import ParamLinear
+        from awesomepkf.models.linear import LinearAmQ
 
-    def test_B_is_symmetric_real(self):
         kw = pmm_to_linear_params(REF_PARAMS)
-        np.testing.assert_allclose(kw["B"], kw["B"].T, atol=1e-10)
-        assert kw["B"].dtype == np.float64
+        p = ParamLinear.from_model(LinearAmQ(dim_x=1, dim_y=1, **kw, pairwiseModel=True))
+        np.testing.assert_allclose(
+            p.A @ p.Pz0 @ p.A.T + p.B @ p.mQ @ p.B.T, kw["Pz0"], atol=1e-12
+        )
 
     def test_Pz0_is_initial_pairwise_covariance(self):
         kw = pmm_to_linear_params(REF_PARAMS)

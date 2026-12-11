@@ -22,10 +22,11 @@ import logging
 from collections.abc import Generator
 
 import numpy as np
-from scipy.linalg import LinAlgError, cholesky
+from scipy.linalg import LinAlgError, cho_solve, cholesky
 
 from awesomepkf.classes._base_particle_filter import _BaseParticleFilter
 from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, InvertibleMatrix, cholesky_eps
+from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.pkf import PKFStep
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import (
@@ -58,9 +59,10 @@ class NonLinear_PF(_BaseParticleFilter):
 
     Parameters
     ----------
-    param : ParamLinear | ParamNonLinear
-        Model parameters. Must expose ``param.f``, ``param.h``,
-        and ``param.mQ`` partitioned as diag(Q, R).
+    param : ParamNonLinear
+        Classic (non-pairwise) model parameters. Must expose ``param.f``,
+        ``param.h`` and ``param.mQ`` = [[Q, M], [Mᵀ, R]]; the observation noise
+        is drawn conditionally on the process noise when ``M ≠ 0``.
     n_particles : int, optional
         Number of particles. Default 300.
     resample_threshold : float, optional
@@ -94,6 +96,13 @@ class NonLinear_PF(_BaseParticleFilter):
         verbose: int = 0,
         particle_clip: float | None = None,
     ) -> None:
+        if isinstance(param, ParamLinear):
+            # ParamLinear's f / h are the pairwise blocks (h(x_n) = A_yx x_n), not
+            # the classic observation of x_{n+1}: the PF likelihood would be wrong.
+            raise ParamError(
+                "NonLinear_PF does not support ParamLinear; use Linear_PKF "
+                "(exact) or NonLinear_UKF for linear models."
+            )
         if getattr(param, "pairwiseModel", False):
             raise ParamError(
                 "NonLinear_PF does not support pairwise models (param.f is None). "
@@ -116,10 +125,12 @@ class NonLinear_PF(_BaseParticleFilter):
     def _precompute(self) -> None:
         """Pre-compute and cache filter constants.
 
-        Extracts ``Q`` (process noise) and ``R`` (observation noise)
-        from ``param.mQ``, then computes:
+        Extracts ``Q`` (process noise), ``R`` (observation noise) and their
+        cross-covariance ``M`` from ``param.mQ``, then computes:
 
         - ``L_Q = cholesky(Q)`` for process noise sampling.
+        - ``K_tu = Mᵀ Q⁻¹`` and ``R ← R − Mᵀ Q⁻¹ M``: the law of the
+          observation noise given the drawn process noise.
         - ``R_inv`` for the observation likelihood.
         - ``log_norm_const`` for the log-likelihood.
 
@@ -131,16 +142,8 @@ class NonLinear_PF(_BaseParticleFilter):
             If ``Q`` is not positive definite and regularisation fails.
         """
         Q = self.param.mQ[: self.dim_x, : self.dim_x]
+        M = self.param.mQ[: self.dim_x, self.dim_x :]
         R = self.param.mQ[self.dim_x :, self.dim_x :]
-
-        # --- Inversion of R ---
-        try:
-            R_inv = InvertibleMatrix(R).inverse()
-        except RuntimeError as e:
-            raise InvertibilityError(
-                "_precompute: R is not invertible — cannot continue.",
-                matrix_name="R",
-            ) from e
 
         # --- Cholesky of Q for process noise sampling ---
         cov_diag = CovarianceMatrix(Q)
@@ -153,9 +156,24 @@ class NonLinear_PF(_BaseParticleFilter):
             Q = CovarianceMatrix(Q).regularized(eps=cholesky_eps(Q))
             L_Q = cholesky(Q, lower=True)
 
+        # --- Correlated noise: u | t ~ N(K t, R - K M), K = Mᵀ Q⁻¹ ---
+        # The PF draws t itself, so the likelihood of y uses this conditional.
+        K_tu = cho_solve((L_Q, True), M).T  # (dim_y, dim_x)
+        R = R - K_tu @ M
+
+        # --- Inversion of R ---
+        try:
+            R_inv = InvertibleMatrix(R).inverse()
+        except RuntimeError as e:
+            raise InvertibilityError(
+                "_precompute: R is not invertible — cannot continue.",
+                matrix_name="R",
+            ) from e
+
         self._cached = {
             "Q": Q,
             "R": R,
+            "K_tu": K_tu,
             "R_inv": R_inv,
             "L_Q": L_Q,
             "log_norm_const": -0.5
@@ -216,21 +234,14 @@ class NonLinear_PF(_BaseParticleFilter):
 
         self._precompute()
 
-        # --- Particle initialisation ---
-        particles_current: np.ndarray = self._randParticles.rng.multivariate_normal(
-            self.mz0[: self.dim_x].flatten(),
-            self.Pz0[: self.dim_x, : self.dim_x],
-            self.n_particles,
-        )[
-            ..., np.newaxis
-        ]  # (N, dim_x, 1)
-
-        weights: np.ndarray = np.full(self.n_particles, 1.0 / self.n_particles)
-
         # --- First estimate (Gaussian conditioning on prior) ---
         step = self._firstEstimate(generator)
         if step.xkp1 is None:
             self.ground_truth = False
+
+        # --- Particle initialisation: p(x_0 | y_0), as the first estimate ---
+        particles_current: np.ndarray = self._sample_first_cloud(step)  # (N, dim_x, 1)
+        weights: np.ndarray = np.full(self.n_particles, 1.0 / self.n_particles)
 
         yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
 
@@ -288,7 +299,9 @@ class NonLinear_PF(_BaseParticleFilter):
                 particles_propagated, zeros_obs_noise, self.dt
             )  # (N, dim_y, 1)
 
-            innovations: np.ndarray = new_ykp1 - hx  # (N, dim_y, 1)
+            # Mean of u given the drawn process noise (zero when M = 0)
+            u_mean = np.matmul(self._cached["K_tu"], process_noise)  # (N, dim_y, 1)
+            innovations: np.ndarray = new_ykp1 - hx - u_mean  # (N, dim_y, 1)
 
             tmp = np.matmul(self._cached["R_inv"], innovations)  # (N, dim_y, 1)
             quad = np.matmul(innovations.transpose(0, 2, 1), tmp)  # (N, 1, 1)

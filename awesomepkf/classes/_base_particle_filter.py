@@ -97,6 +97,24 @@ class _BaseParticleFilter(PKF):
     # RESAMPLING
     # =========================
 
+    def _sample_first_cloud(self, step) -> np.ndarray:
+        """
+        Draw the initial cloud from ``p(x_0 | y_0)``.
+
+        ``z_0`` is Gaussian, so this conditional is exactly the Gaussian of the
+        first estimate (``Xkp1_update``, ``PXXkp1_update``); drawing from the
+        prior ``p(x_0)`` with uniform weights would ignore ``y_0``.
+
+        Returns
+        -------
+        np.ndarray
+            Particles of shape ``(n_particles, dim_x, 1)``.
+        """
+        P0 = step.PXXkp1_update
+        return self._randParticles.rng.multivariate_normal(
+            step.Xkp1_update.flatten(), 0.5 * (P0 + P0.T), self.n_particles
+        )[..., np.newaxis]
+
     def resample(self, weights: np.ndarray, method: str = "stratified") -> np.ndarray:
         """Resample particles according to normalised weights.
 

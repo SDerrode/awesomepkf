@@ -118,3 +118,25 @@ class TestNonlinearModels:
         p = m.get_params()
         for key in ("dim_x", "dim_y", "mQ", "mz0", "Pz0", "augmented", "pairwiseModel"):
             assert key in p, f"Missing key: {key}"
+
+
+@pytest.mark.parametrize("model_name", ModelFactoryNonLinear.list_models())
+def test_jacobians_of_g_match_finite_differences(model_name):
+    """``jacobiens_g`` must return dg/dz and dg/dw at w = 0 — including when the noise
+    is not additive (multiplicative models), where dg/dw is not [[I, 0], [dh/dx, I]]."""
+    model = ModelFactoryNonLinear.create(model_name)
+    d = model.dim_xy
+    rng = np.random.default_rng(0)
+    sd = np.sqrt(np.abs(np.diag(model.Pz0))).reshape(d, 1)
+    z = model.mz0.reshape(d, 1) + 0.5 * sd * rng.standard_normal((d, 1))
+    w0 = np.zeros((d, 1))
+    An, Bn = model.jacobiens_g(z, w0, 1)
+    eps = 1e-6
+    A_fd, B_fd = np.zeros((d, d)), np.zeros((d, d))
+    for j in range(d):
+        e = np.zeros((d, 1))
+        e[j] = eps
+        A_fd[:, j] = ((model.g(z + e, w0, 1) - model.g(z - e, w0, 1)) / (2 * eps)).ravel()
+        B_fd[:, j] = ((model.g(z, e, 1) - model.g(z, -e, 1)) / (2 * eps)).ravel()
+    np.testing.assert_allclose(An, A_fd, atol=1e-5)
+    np.testing.assert_allclose(Bn, B_fd, atol=1e-5)

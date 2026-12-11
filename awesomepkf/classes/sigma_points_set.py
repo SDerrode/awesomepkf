@@ -404,8 +404,8 @@ class SetLERNER2002(SigmaPointsSet, key="lerner2002"):
         dim : int
             State dimension.
         param : object
-            Parameter object exposing ``alpha`` and ``beta`` for the
-            corrective term on ``Wc[0]``.
+            Parameter object; unused (kept for a uniform constructor
+            signature across sigma-point sets).
 
         Raises
         ------
@@ -424,9 +424,10 @@ class SetLERNER2002(SigmaPointsSet, key="lerner2002"):
         self.Wm[2 * self.dim + 1 : 2 * self.dim**2 + 1] = 1.0 / 36.0
         self._normalize_weights(self.Wm)
 
-        # Wc equals Wm except at index 0 — same corrective term as WAN2000
+        # Wc = Wm: the rule is exact up to degree 5, so it needs no Wan-style
+        # corrective term (1 - α² + β) on Wc[0] — that term would break the
+        # exact second moment of quadratic functions.
         self.Wc: np.ndarray = np.copy(self.Wm)
-        self.Wc[0] += 1.0 - param.alpha**2 + param.beta
 
         self.gamma: float = np.sqrt(3.0)
 

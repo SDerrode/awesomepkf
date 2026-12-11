@@ -24,6 +24,7 @@ Differences compared to the UPKF:
 from __future__ import annotations
 
 import contextlib
+import logging
 from collections.abc import Generator
 
 import numpy as np
@@ -38,6 +39,8 @@ from awesomepkf.utils.exceptions import (
 )
 
 __all__ = ["NonLinear_UKF"]
+
+logger = logging.getLogger(__name__)
 
 
 class NonLinear_UKF(PKF):
@@ -158,6 +161,93 @@ class NonLinear_UKF(PKF):
                 # singular F — leave self._H_obs as None, fallback to param.h
                 self._H_obs = _A_yx @ np.linalg.inv(_F_blk)   # (dim_y, dim_x)
 
+        self._check_additive_noise()
+
+        # Non-additive noise: augmented UKF on [x; ξ], w = L ξ ~ N(0, mQ) with
+        # L L^T = mQ (rank r; singular mQ and the t/u cross-covariance M are
+        # handled exactly). f(x, t) and h(x', u) are evaluated on the same points.
+        self._aug_set: SigmaPointsSet | None = None
+        if self.additive_noise is False:
+            lam, V = np.linalg.eigh(np.asarray(self.param.mQ, dtype=float))
+            keep = lam > 1e-12 * max(float(lam.max()), 1.0)
+            self._L_noise: np.ndarray = V[:, keep] * np.sqrt(lam[keep])  # (dim_xy, r)
+            self._aug_set = cls(dim=self.dim_x + self._L_noise.shape[1], param=self.param)
+
+    def _augmented_moments(self, x_upd: np.ndarray, P_upd: np.ndarray):
+        """
+        Predicted moments for non-additive noise (augmented UKF).
+
+        Sigma points of ``[x; ξ] ~ N([x_upd; 0], blkdiag(P_upd, I))``, noise
+        ``[t; u] = L ξ``, then ``x' = f(x, t)`` and ``y = h(x', u)`` on the same
+        points: no ``Q`` / ``R`` is added, and ``Cov(t, u) = M`` is carried by
+        ``L``.
+
+        Returns
+        -------
+        tuple
+            ``(x_pred, P_xx_pred, y_pred, P_yy, P_xy)``.
+        """
+        dx, r = self.dim_x, self._L_noise.shape[1]
+        mean = np.zeros((dx + r, 1))
+        mean[:dx] = x_upd
+        cov = np.eye(dx + r)
+        cov[:dx, :dx] = P_upd
+        pts = np.array(self._aug_set._sigma_point(mean, cov))  # (n, dx + r, 1)
+        noise = np.einsum("ij,njk->nik", self._L_noise, pts[:, dx:])  # (n, dim_xy, 1)
+        sx = self.param.f(pts[:, :dx], noise[:, :dx], self.dt)  # (n, dx, 1)
+        sy = self.param.h(sx, noise[:, dx:], self.dt)  # (n, dy, 1)
+        Wm, Wc = self._aug_set.Wm, self._aug_set.Wc
+        x_pred = np.sum(Wm[:, None, None] * sx, axis=0)
+        y_pred = np.sum(Wm[:, None, None] * sy, axis=0)
+        dxs, dys = sx - x_pred, sy - y_pred
+        P_xx = np.einsum("i,ijk,ilk->jl", Wc, dxs, dxs)
+        P_yy = np.einsum("i,ijk,ilk->jl", Wc, dys, dys)
+        P_xy = np.einsum("i,ijk,ilk->jl", Wc, dxs, dys)
+        return x_pred, 0.5 * (P_xx + P_xx.T), y_pred, 0.5 * (P_yy + P_yy.T), P_xy
+
+    def _check_additive_noise(self) -> None:
+        """Detect whether the noise enters f and h additively.
+
+        The prediction evaluates ``f(σ, 0)`` and adds ``Q``, the update evaluates
+        ``h(σ, 0)`` and adds ``R``: this is the UKF of the model only when
+        ``f(x, t) = f(x, 0) + t`` and ``h(x, u) = h(x, 0) + u``. This is tested
+        numerically at a few points around the prior mean; on failure (e.g. a
+        multiplicative term ``(1 + x²) t``) :attr:`additive_noise` is ``False``
+        and the filter switches to the augmented UKF (:meth:`_augmented_moments`). Linear parameters (``B`` available)
+        are reduced to additive form above and are not tested (``None``); so is a
+        model whose f or h cannot be evaluated at the test points.
+        """
+        self.additive_noise: bool | None = None
+        if hasattr(self.param, "B"):
+            return
+        rng = np.random.default_rng(0)
+        dx, dy = self.dim_x, self.dim_y
+        m0 = np.asarray(self.param.mz0, dtype=float).reshape(-1, 1)[:dx]
+        sd_x = np.sqrt(np.abs(np.diag(np.asarray(self.param.Pz0, dtype=float))))[:dx].reshape(dx, 1)
+        sd_w = np.sqrt(np.abs(np.diag(np.asarray(self.param.mQ, dtype=float)))).reshape(-1, 1)
+        worst = 0.0
+        try:
+            for _ in range(6):
+                x = m0 + 0.5 * sd_x * rng.standard_normal((dx, 1))
+                t = sd_w[:dx] * rng.standard_normal((dx, 1))
+                u = sd_w[dx:] * rng.standard_normal((dy, 1))
+                gap_f = self.param.f(x, t, self.dt) - self.param.f(x, np.zeros((dx, 1)), self.dt) - t
+                gap_h = self.param.h(x, u, self.dt) - self.param.h(x, np.zeros((dy, 1)), self.dt) - u
+                scale = 1.0 + float(max(np.abs(t).max(), np.abs(u).max()))
+                worst = max(worst, float(max(np.abs(gap_f).max(), np.abs(gap_h).max())) / scale)
+        except Exception:  # f / h not evaluable at the test points: unknown
+            return
+        if not np.isfinite(worst):
+            return
+        self.additive_noise = worst <= 1e-9
+        if not self.additive_noise:
+            logger.info(
+                "%s: the noise is not additive in f or h (relative gap %.1e): "
+                "augmented UKF on [x; noise].",
+                self.__class__.__name__,
+                worst,
+            )
+
     # ------------------------------------------------------------------
     # Main filter loop
     # ------------------------------------------------------------------
@@ -228,107 +318,114 @@ class NonLinear_UKF(PKF):
         # --- Main loop ----------------------------------------------------
         while N is None or step.k < N:
 
-            # ================================================================
-            # PREDICTION STEP
-            # ================================================================
-
-            # Sigma-points on (x_k, P_xx_k) — dimension dim_x
-            sigma_pred_list = self.sigma_pred_set._sigma_point(
-                step.Xkp1_update, step.PXXkp1_update
-            )
-            sigma_pred = np.array(sigma_pred_list)  # (n_sigma, dim_x, 1)
-            n_sigma = sigma_pred.shape[0]
-
-            if zeros_x is None:
-                zeros_x = np.zeros((n_sigma, self.dim_x, 1))
-
-            # Vectorised propagation through f  →  f(σ_i)
-            sigma_f = self.param.f(sigma_pred, zeros_x, self.dt)  # (n_sigma, dim_x, 1)
-
-            # Predicted mean  x_pred = Σ Wm_i · f(σ_i)
-            x_pred: np.ndarray = np.sum(
-                self.sigma_pred_set.Wm[:, None, None] * sigma_f, axis=0
-            )  # (dim_x, 1)
-
-            # Predicted covariance  P_xx_pred = Σ Wc_i · δf_i δf_iᵀ  +  Q
-            diffs_f = sigma_f - x_pred  # (n_sigma, dim_x, 1)
-            P_xx_pred: np.ndarray = (
-                np.einsum("i,ijk,ilk->jl", self.sigma_pred_set.Wc, diffs_f, diffs_f)
-                + self._Q_x
-            )  # (dim_x, dim_x)
-            # Force exact symmetry — protects the downstream Cholesky.
-            P_xx_pred = 0.5 * (P_xx_pred + P_xx_pred.T)
-
-            # Validation — raises NumericalError if invalid
-            self._check_covariance(P_xx_pred, step.k, name="P_xx_pred")
-
-            # ================================================================
-            # UPDATE STEP (sigma-points on the predicted state)
-            # ================================================================
-
-            # Sigma-points on (x_pred, P_xx_pred) — dimension dim_x
-            sigma_upd_list = self.sigma_upd_set._sigma_point(x_pred, P_xx_pred)
-            sigma_upd = np.array(sigma_upd_list)  # (n_sigma, dim_x, 1)
-
-            # Zero auxiliary term for _hx — allocated once
-            if zeros_y is None:
-                zeros_y = np.zeros((n_sigma, self.dim_y, 1))
-
-            # Vectorised propagation through h  →  h(σ_i)
-            # Linear models: apply H_true directly (avoids the pairwise A_yx @ x
-            # bias where A_yx = H_true @ F introduces an extra factor F).
-            # Nonlinear models: call param.h as usual.
-            if self._H_obs is not None:
-                sigma_h = np.einsum("ij,njk->nik", self._H_obs, sigma_upd)
+            if self._aug_set is not None:
+                # Non-additive noise: augmented UKF (see _augmented_moments)
+                x_pred, P_xx_pred, y_pred, P_yy, P_xy = self._augmented_moments(
+                    step.Xkp1_update, step.PXXkp1_update
+                )
+                self._check_covariance(P_xx_pred, step.k, name="P_xx_pred")
             else:
-                sigma_h = self.param.h(sigma_upd, zeros_y, self.dt)  # (n_sigma, dim_y, 1)
+                # ================================================================
+                # PREDICTION STEP
+                # ================================================================
 
-            # Predicted observation  y_pred = Σ Wm_i · h(σ_i)
-            y_pred: np.ndarray = np.sum(
-                self.sigma_upd_set.Wm[:, None, None] * sigma_h, axis=0
-            )  # (dim_y, 1)
+                # Sigma-points on (x_k, P_xx_k) — dimension dim_x
+                sigma_pred_list = self.sigma_pred_set._sigma_point(
+                    step.Xkp1_update, step.PXXkp1_update
+                )
+                sigma_pred = np.array(sigma_pred_list)  # (n_sigma, dim_x, 1)
+                n_sigma = sigma_pred.shape[0]
 
-            # Innovation covariance  P_yy = Σ Wc_i · δh_i δh_iᵀ  +  R
-            diffs_h = sigma_h - y_pred  # (n_sigma, dim_y, 1)
-            P_yy: np.ndarray = (
-                np.einsum("i,ijk,ilk->jl", self.sigma_upd_set.Wc, diffs_h, diffs_h)
-                + self._R
-            )  # (dim_y, dim_y)
-            # Force exact symmetry — Skp1 = P_yy is Cholesky-factored downstream.
-            P_yy = 0.5 * (P_yy + P_yy.T)
+                if zeros_x is None:
+                    zeros_x = np.zeros((n_sigma, self.dim_x, 1))
 
-            # Cross-covariance  P_xy = Σ Wc_i · δx_i δh_iᵀ
-            diffs_x = sigma_upd - x_pred  # (n_sigma, dim_x, 1)
-            P_xy: np.ndarray = np.einsum(
-                "i,ijk,ilk->jl", self.sigma_upd_set.Wc, diffs_x, diffs_h
-            )  # (dim_x, dim_y)
+                # Vectorised propagation through f  →  f(σ_i)
+                sigma_f = self.param.f(sigma_pred, zeros_x, self.dt)  # (n_sigma, dim_x, 1)
 
-            # Correction for correlated process/observation noise.
-            # With x' = f(x) + w, y' = h(x') + e and M = Cov(w, e), the
-            # unscented moments above treat e as independent of x':
-            #   Cov(x', y') misses  Cov(x', e) = M            (exact),
-            #   Cov(y')     misses  Cov(h(x'), e) + its transpose.
-            # Linear models: Cov(h(x'), e) = H·M with the true H (exact).
-            # Nonlinear models: statistical linearisation of h around the
-            # predicted law, H ≈ Cov(h(x'), x') · P_xx_pred^{-1}, computed from
-            # the unscented P_xy BEFORE M is added (exact when h is linear).
-            if self._M is not None:
+                # Predicted mean  x_pred = Σ Wm_i · f(σ_i)
+                x_pred: np.ndarray = np.sum(
+                    self.sigma_pred_set.Wm[:, None, None] * sigma_f, axis=0
+                )  # (dim_x, 1)
+
+                # Predicted covariance  P_xx_pred = Σ Wc_i · δf_i δf_iᵀ  +  Q
+                diffs_f = sigma_f - x_pred  # (n_sigma, dim_x, 1)
+                P_xx_pred: np.ndarray = (
+                    np.einsum("i,ijk,ilk->jl", self.sigma_pred_set.Wc, diffs_f, diffs_f)
+                    + self._Q_x
+                )  # (dim_x, dim_x)
+                # Force exact symmetry — protects the downstream Cholesky.
+                P_xx_pred = 0.5 * (P_xx_pred + P_xx_pred.T)
+
+                # Validation — raises NumericalError if invalid
+                self._check_covariance(P_xx_pred, step.k, name="P_xx_pred")
+
+                # ================================================================
+                # UPDATE STEP (sigma-points on the predicted state)
+                # ================================================================
+
+                # Sigma-points on (x_pred, P_xx_pred) — dimension dim_x
+                sigma_upd_list = self.sigma_upd_set._sigma_point(x_pred, P_xx_pred)
+                sigma_upd = np.array(sigma_upd_list)  # (n_sigma, dim_x, 1)
+
+                # Zero auxiliary term for _hx — allocated once
+                if zeros_y is None:
+                    zeros_y = np.zeros((n_sigma, self.dim_y, 1))
+
+                # Vectorised propagation through h  →  h(σ_i)
+                # Linear models: apply H_true directly (avoids the pairwise A_yx @ x
+                # bias where A_yx = H_true @ F introduces an extra factor F).
+                # Nonlinear models: call param.h as usual.
                 if self._H_obs is not None:
-                    _H_eff = self._H_obs
+                    sigma_h = np.einsum("ij,njk->nik", self._H_obs, sigma_upd)
                 else:
-                    try:
-                        _H_eff = np.linalg.solve(P_xx_pred, P_xy).T   # (dim_y, dim_x)
-                    except np.linalg.LinAlgError as e:
-                        raise InvertibilityError(
-                            f"Step {step.k}: P_xx_pred is singular — cannot "
-                            "linearise h for the correlated-noise correction.",
-                            matrix_name="P_xx_pred",
-                            step=step.k,
-                        ) from e
-                P_xy = P_xy + self._M
-                _HM = _H_eff @ self._M   # (dim_y, dim_y)
-                P_yy = P_yy + _HM + _HM.T
+                    sigma_h = self.param.h(sigma_upd, zeros_y, self.dt)  # (n_sigma, dim_y, 1)
+
+                # Predicted observation  y_pred = Σ Wm_i · h(σ_i)
+                y_pred: np.ndarray = np.sum(
+                    self.sigma_upd_set.Wm[:, None, None] * sigma_h, axis=0
+                )  # (dim_y, 1)
+
+                # Innovation covariance  P_yy = Σ Wc_i · δh_i δh_iᵀ  +  R
+                diffs_h = sigma_h - y_pred  # (n_sigma, dim_y, 1)
+                P_yy: np.ndarray = (
+                    np.einsum("i,ijk,ilk->jl", self.sigma_upd_set.Wc, diffs_h, diffs_h)
+                    + self._R
+                )  # (dim_y, dim_y)
+                # Force exact symmetry — Skp1 = P_yy is Cholesky-factored downstream.
                 P_yy = 0.5 * (P_yy + P_yy.T)
+
+                # Cross-covariance  P_xy = Σ Wc_i · δx_i δh_iᵀ
+                diffs_x = sigma_upd - x_pred  # (n_sigma, dim_x, 1)
+                P_xy: np.ndarray = np.einsum(
+                    "i,ijk,ilk->jl", self.sigma_upd_set.Wc, diffs_x, diffs_h
+                )  # (dim_x, dim_y)
+
+                # Correction for correlated process/observation noise.
+                # With x' = f(x) + w, y' = h(x') + e and M = Cov(w, e), the
+                # unscented moments above treat e as independent of x':
+                #   Cov(x', y') misses  Cov(x', e) = M            (exact),
+                #   Cov(y')     misses  Cov(h(x'), e) + its transpose.
+                # Linear models: Cov(h(x'), e) = H·M with the true H (exact).
+                # Nonlinear models: statistical linearisation of h around the
+                # predicted law, H ≈ Cov(h(x'), x') · P_xx_pred^{-1}, computed from
+                # the unscented P_xy BEFORE M is added (exact when h is linear).
+                if self._M is not None:
+                    if self._H_obs is not None:
+                        _H_eff = self._H_obs
+                    else:
+                        try:
+                            _H_eff = np.linalg.solve(P_xx_pred, P_xy).T   # (dim_y, dim_x)
+                        except np.linalg.LinAlgError as e:
+                            raise InvertibilityError(
+                                f"Step {step.k}: P_xx_pred is singular — cannot "
+                                "linearise h for the correlated-noise correction.",
+                                matrix_name="P_xx_pred",
+                                step=step.k,
+                            ) from e
+                    P_xy = P_xy + self._M
+                    _HM = _H_eff @ self._M   # (dim_y, dim_y)
+                    P_yy = P_yy + _HM + _HM.T
+                    P_yy = 0.5 * (P_yy + P_yy.T)
 
             # ================================================================
             # Assembly of the augmented block expected by _nextUpdating:

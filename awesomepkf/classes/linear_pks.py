@@ -1095,6 +1095,10 @@ def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
     k0 = s.history[0]["k"]
     try:
         cR, lowR = cho_factor(R)
+        # Rounding can let the Cholesky of a singular R succeed (augmented models,
+        # smallest eigenvalue ~1e-18); its inverse would then be garbage.
+        if np.linalg.cond(R) * np.finfo(float).eps > 1.0:
+            raise LinAlgError("R is numerically singular")
         Rinv = cho_solve((cR, lowR), np.eye(dz))
     except (LinAlgError, ValueError) as e:
         raise CovarianceError(

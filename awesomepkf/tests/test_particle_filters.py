@@ -250,3 +250,91 @@ class TestPPFAdditiveNoiseCheck:
         out = NonLinear_PPF(param_nl_x2y1, n_particles=N_PARTICLES, sKey=SEED).process_N_data(N=N_SHORT)
         for a, b in zip(out_ref, out, strict=True):
             assert np.array_equal(a[4], b[4])
+
+
+def test_pf_uses_noise_cross_covariance():
+    """Classic model x' = a x + t, y' = c x' + u with Cov(t, u) = M ≠ 0. Given the
+    process noise t_i a particle drew, u | t_i ~ N(Mᵀ Q⁻¹ t_i, R − Mᵀ Q⁻¹ M): the
+    bootstrap PF must use this conditional likelihood, so that it matches the exact
+    Kalman filter (here the linear pairwise PKF on the same model)."""
+    from awesomepkf.classes.linear_pkf import Linear_PKF
+    from awesomepkf.classes.nonlinear_pf import NonLinear_PF
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.classes.param_nonlinear import ParamNonLinear
+    from awesomepkf.models.linear import ModelFactoryLinear
+
+    a, c, q, m, r = 0.8, 1.0, 0.5, 0.25, 0.2
+    mQ = np.array([[q, m], [m, r]])
+    mz0, Pz0 = np.zeros((2, 1)), np.array([[1.0, 0.0], [0.0, 1.5]])
+    kw = dict(ModelFactoryLinear.create("model_x1_y1_AQ_classic").get_params())
+    kw.pop("dim_x"), kw.pop("dim_y")
+    kw.update(A=np.array([[a, 0.0], [c * a, 0.0]]), B=np.array([[1.0, 0.0], [c, 1.0]]),
+              mQ=mQ, mz0=mz0, Pz0=Pz0)
+    pl = ParamLinear(0, 1, 1, **kw)
+    pn = ParamNonLinear(0, 1, 1, augmented=False, pairwiseModel=False,
+                        g=lambda z, w, dt=1: pl.g(z, w),
+                        f=lambda x, t, dt=1: a * x + t, h=lambda x, u, dt=1: c * x + u,
+                        mQ=mQ, mz0=mz0, Pz0=Pz0, alpha=0.25, beta=2.0, kappa=0.0,
+                        lambda_=0.0, jacobiens_g=None)
+    data = Linear_PKF(pl, sKey=3).simulate_N_data(40)
+    kf = np.array([s[4].ravel()[0] for s in Linear_PKF(pl, sKey=3).process_N_data(None, iter(data))])
+    pf = np.array([s[4].ravel()[0] for s in
+                   NonLinear_PF(pn, n_particles=20000, sKey=1).process_N_data(None, iter(data))])
+    err = np.abs(pf - kf)[1:].max()
+    assert err < 0.08, f"PF vs exact KF with correlated noise: max error {err:.3f}"
+
+
+def test_pf_rejects_param_linear():
+    """ParamLinear's h acts on x_n (pairwise block A_yx), not on x_{n+1}."""
+    from awesomepkf.classes.param_linear import ParamLinear
+    from awesomepkf.models.linear import ModelFactoryLinear
+
+    p = ParamLinear.from_model(ModelFactoryLinear.create("model_x1_y1_AQ_classic"))
+    with pytest.raises(ParamError, match="ParamLinear"):
+        NonLinear_PF(p, n_particles=10, sKey=1)
+
+
+@pytest.mark.parametrize(
+    "model_name, additive",
+    [("model_x1_y1_Sinus_classic", True), ("model_x1_y1_multiplicative_augmented", False)],
+)
+def test_ukf_detects_non_additive_noise(model_name, additive):
+    """Adding Q and R to the propagated sigma points is the UKF of the model only for
+    f(x, t) = f(x, 0) + t and h(x, u) = h(x, 0) + u; otherwise the UKF must switch to
+    its augmented form."""
+    from awesomepkf.classes.param_nonlinear import ParamNonLinear
+    from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
+    p = ParamNonLinear.from_model(ModelFactoryNonLinear.create(model_name))
+    ukf = NonLinear_UKF(p, "wan2000", sKey=0)
+    assert ukf.additive_noise is additive
+    assert (ukf._aug_set is None) is additive
+
+
+def test_ukf_propagates_multiplicative_noise():
+    """On ``model_x1_y1_multiplicative_augmented`` (noise (1 + x²) t on y) the UKF's
+    predicted covariance must account for the state-scaled noise: compared with a
+    Monte-Carlo propagation of the same filtered law, the variance of the y-component
+    must be right to sigma-point accuracy (it was ~100x too small with Q just added)."""
+    import logging
+
+    from awesomepkf.classes.param_nonlinear import ParamNonLinear
+    from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
+    logging.disable(logging.WARNING)
+    try:
+        model = ModelFactoryNonLinear.create("model_x1_y1_multiplicative_augmented")
+        p = ParamNonLinear.from_model(model)
+        ukf = NonLinear_UKF(p, "wan2000", sKey=0)
+        ukf.process_N_data(15)
+    finally:
+        logging.disable(logging.NOTSET)
+    rng = np.random.default_rng(0)
+    ratios = []
+    for k in range(1, 15):
+        xu, Pu = ukf.history[k - 1]["Xkp1_update"], ukf.history[k - 1]["PXXkp1_update"]
+        X = rng.multivariate_normal(xu.ravel(), Pu, 50_000)[..., None]
+        T = rng.multivariate_normal(np.zeros(2), p.mQ[:2, :2], 50_000)[..., None]
+        var_mc = np.var(model._fx(X, T, 1)[:, 1, 0])
+        ratios.append(var_mc / ukf.history[k]["PXXkp1_predict"][1, 1])
+    assert 0.8 < np.median(ratios) < 1.25, f"MC / UKF predicted variance: median {np.median(ratios):.2f}"

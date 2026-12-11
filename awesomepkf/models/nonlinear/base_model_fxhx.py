@@ -126,6 +126,10 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         zero_noise = dict.fromkeys(tuple(self._st) + tuple(self._su), 0)
         self._sA = self._sfx.jacobian(self._sx).subs(zero_noise)  # (nx, nx) : df/dx
         self._sH = self._shx.jacobian(self._sx).subs(zero_noise)  # (ny, nx) : dh/dx
+        # Noise Jacobians (identity only for additive noise; e.g. (1 + x**2) at
+        # x for a multiplicative term (1 + x**2) * t).
+        self._sFt = self._sfx.jacobian(self._st).subs(zero_noise)  # (nx, nx) : df/dt
+        self._sHu = self._shx.jacobian(self._su).subs(zero_noise)  # (ny, ny) : dh/du
 
         # Symbol tuples for lambdify
         sx_t = tuple(self._sx)
@@ -140,6 +144,8 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         self._hx_num = self._wrap_lambdify(sp.lambdify(sx_t + su_t, self._shx, "numpy"))
         self._A_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sA, "numpy"))
         self._H_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sH, "numpy"))
+        self._Ft_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sFt, "numpy"))
+        self._Hu_num = self._wrap_lambdify(sp.lambdify(sx_t, self._sHu, "numpy"))
 
     # ------------------------------------------------------------------
     # Internal numerical evaluations
@@ -215,6 +221,26 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
             x,
         )
 
+    def _eval_Ft(self, x):
+        """Evaluates df/dt at t = 0: (dim_x, dim_x), or (N, dim_x, dim_x) for a batch."""
+        return self._safe_eval(
+            "_eval_Ft",
+            self._Ft_num,
+            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0]),
+            (self.dim_x, self.dim_x),
+            x,
+        )
+
+    def _eval_Hu(self, x):
+        """Evaluates dh/du at u = 0: (dim_y, dim_y), or (N, dim_y, dim_y) for a batch."""
+        return self._safe_eval(
+            "_eval_Hu",
+            self._Hu_num,
+            lambda i: tuple(x[:, 0]) if i is None else tuple(x[i, :, 0]),
+            (self.dim_y, self.dim_y),
+            x,
+        )
+
     # ------------------------------------------------------------------
     # _fx / _hx interfaces called by _g
     # ------------------------------------------------------------------
@@ -236,14 +262,16 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
             An = dg/dz    = [ df/dx              0     ]
                             [ dh/dx @ df/dx       0    ]
 
-            Bn = dg/dnoise = [ I_nx        0      ]
-                             [ dh/dx       I_ny   ]
+            Bn = dg/dnoise = [ df/dt              0     ]
+                             [ dh/dx @ df/dt     dh/du  ]
 
-        dh/dx is evaluated at f(x, t) (chain rule).
+        dh/dx and dh/du are evaluated at f(x, t) (chain rule); the noise
+        Jacobians are taken at zero noise. For additive noise df/dt = I and
+        dh/du = I.
         """
         # The _eval_* methods catch FloatingPointError → NumericalError upstream.
         # We simply let NumericalError propagate without intercepting it.
-        nx, ny, nz = self.dim_x, self.dim_y, self.dim_xy
+        nx, nz = self.dim_x, self.dim_xy
 
         if x.ndim == 2:
             fx_val = self._eval_fx(x, t)  # (nx, 1)
@@ -254,10 +282,12 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
             An[:nx, :nx] = dfdx
             An[nx:, :nx] = dhdx @ dfdx  # chain rule
 
+            dfdt = self._eval_Ft(x)  # (nx, nx)
+
             Bn = np.zeros((nz, nz))
-            Bn[:nx, :nx] = np.eye(nx)
-            Bn[nx:, :nx] = dhdx
-            Bn[nx:, nx:] = np.eye(ny)
+            Bn[:nx, :nx] = dfdt
+            Bn[nx:, :nx] = dhdx @ dfdt
+            Bn[nx:, nx:] = self._eval_Hu(fx_val)
 
         else:
             N = x.shape[0]
@@ -269,10 +299,12 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
             An[:, :nx, :nx] = dfdx
             An[:, nx:, :nx] = np.einsum("nij,njk->nik", dhdx, dfdx)
 
+            dfdt = self._eval_Ft(x)  # (N, nx, nx)
+
             Bn = np.zeros((N, nz, nz))
-            Bn[:, :nx, :nx] = np.tile(np.eye(nx), (N, 1, 1))
-            Bn[:, nx:, :nx] = dhdx
-            Bn[:, nx:, nx:] = np.tile(np.eye(ny), (N, 1, 1))
+            Bn[:, :nx, :nx] = dfdt
+            Bn[:, nx:, :nx] = np.einsum("nij,njk->nik", dhdx, dfdt)
+            Bn[:, nx:, nx:] = self._eval_Hu(fx_val)
 
         return An, Bn
 

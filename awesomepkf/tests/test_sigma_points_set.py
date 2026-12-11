@@ -61,3 +61,17 @@ def test_cholesky_failure_raises_covariance_error(sigma_cls):
     bad_P = np.array([[1.0, 0.0], [0.0, -1.0]])
     with pytest.raises(CovarianceError):
         sigma._sigma_point(x, bad_P)
+
+
+@pytest.mark.parametrize("sigma_cls", [SetLERNER2002, SetIto2000])
+@pytest.mark.parametrize("dim", [1, 2, 3])
+def test_degree_5_sets_give_exact_variance_of_x_squared(sigma_cls, dim):
+    """LERNER2002 and Ito2000 integrate Gaussian moments up to degree 5 exactly, so
+    the covariance weights Wc must give Var(x_1²) = 2 for x ~ N(0, I). A Wan-style
+    corrective term (1 - α² + β) on Wc[0] would break this."""
+    sigma = sigma_cls(dim=dim, param=_make_param())
+    pts = np.asarray(sigma._sigma_point(np.zeros((dim, 1)), np.eye(dim)))
+    y = pts[:, 0, 0] ** 2
+    mean = sigma.Wm @ y
+    assert np.isclose(mean, 1.0, atol=1e-12)
+    assert np.isclose(sigma.Wc @ (y - mean) ** 2, 2.0, atol=1e-12)

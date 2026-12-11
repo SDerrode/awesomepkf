@@ -21,12 +21,11 @@ class Model_x1_y1_multiplicative_augmented(BaseModelFxHx):
     Observation (linear, noiseless):
         h(x_aug) = x_aug[1]   (= y)
 
-    The UKF applied to this model propagates sigma points in R^{2*dim_x} = R^4
-    (state [x,y] + noise [t_x, t_y]), using lambda = alpha^2*(4+kappa)-4.
-
-    By contrast, the UPKF applied to Model_x1_y1_multiplicative propagates
-    sigma points in R^{2*dim_x+dim_y} = R^3 (only [x, t_x, t_y], since y is
-    observed deterministically), using lambda = alpha^2*(3+kappa)-3.
+    The noise is NOT additive: the library's UKF (non-augmented: it evaluates
+    f(σ, 0) and adds Q) drops the factor (1 + x^2) on t[1] and underestimates
+    the predicted variance of y; it logs a warning on this model. The EPKF uses
+    the exact noise Jacobian df/dt = diag(1, 1 + x^2) (first-order
+    propagation of the multiplicative noise).
     """
 
     def __init__(self, q_y: float = 0.10):

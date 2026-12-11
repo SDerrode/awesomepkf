@@ -697,6 +697,22 @@ class TestLinearPKSEdgeCases:
         assert err.__cause__ is not None
 
 
+    @pytest.mark.parametrize(
+        "name", ["model_x1_y1_AQ_augmented", "model_x2_y2_AQ_augmented", "model_x3_y1_AQ_augmented"]
+    )
+    def test_var_rejects_singular_process_covariance(self, name):
+        """Augmented models have a rank-deficient R = B Q Bᵀ. Rounding can let the
+        Cholesky of R succeed (x3_y1: smallest eigenvalue ~1e-18), and the inverse is
+        then garbage: VAR must raise instead of returning a wrong trajectory."""
+        from awesomepkf.classes.param_linear import ParamLinear
+        from awesomepkf.models.linear import ModelFactoryLinear
+
+        param = ParamLinear.from_model(ModelFactoryLinear.create(name))
+        with pytest.raises(CovarianceError) as exc_info:
+            Linear_PKS(param, sKey=SEED, method="VAR").process_N_data_smoother(N=20)
+        assert exc_info.value.matrix_name == "BmQBT"
+
+
 class TestLinearPKSPublicAPI:
     """The smoother must reach history records only through the public API."""
 

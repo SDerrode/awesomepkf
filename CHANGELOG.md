@@ -28,6 +28,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stream is unchanged.
 - Tests `TestPPFAdditiveNoiseCheck` in `awesomepkf/tests/test_particle_filters.py`.
 
+### Fixed
+Results change for the cases below; each fix comes with a test that failed before it.
+- **PF, PPF and PPS ignored `y_0` when they started the particle cloud**: the particles were drawn
+  from the prior `p(x_0)` with uniform weights, while `x_0` and `y_0` are correlated in `Pz0` for
+  every shipped nonlinear model. They are now drawn from `p(x_0 | y_0)` — exact, `z_0` being
+  Gaussian — as the first estimate already was. On `model_x1_y1_Sigma_pairwise` the PPS error
+  against the exact smoother at k = 0 drops from 0.25 to Monte-Carlo level.
+- **`pmm_to_linear_params` squared the noise covariance**: it returned `B = √mQ` together with
+  `mQ`, and the library uses `B mQ Bᵀ`. It now returns `B = I`; the model built from it is
+  stationary at `Pz0`, as intended. The test simulator used the same wrong convention.
+- **`Linear_PKS(method="VAR")` could return a wrong trajectory without error** when `R = B Q Bᵀ`
+  is singular but its Cholesky succeeds by rounding (`model_x3_y1_AQ_augmented`: error 0.28 against
+  the exact smoother). It now raises `CovarianceError` (`matrix_name="BmQBT"`) as it already did
+  when the Cholesky fails; use `MBF`, `BF` or `MF-info` on augmented models.
+- **`NonLinear_PF` ignored the cross-covariance `M` between process and observation noise**, non-zero
+  in every shipped "classic" model. Given the process noise it draws, the likelihood now uses
+  `u | t ~ N(Mᵀ Q⁻¹ t, R − Mᵀ Q⁻¹ M)`. It now rejects `ParamLinear`, whose `h` acts on `x_n`
+  (pairwise block `A_yx`), not on `x_{n+1}`: use `Linear_PKF` or `NonLinear_UKF`.
+- **The LERNER2002 sigma-point set added Wan's corrective term `1 − α² + β` to `Wc[0]`**, which broke
+  its exact second moments (Var(x²) = 4.94 instead of 2 for x ~ N(0, 1)). `Wc = Wm` now.
+- **`NonLinear_UKF` treated every noise as additive**: it evaluated `f(σ, 0)` and added `Q` (and `R`
+  after `h(σ, 0)`), which drops the factor `(1 + x²)` on the noise of `y` in
+  `model_x1_y1_multiplicative_augmented` — predicted variance of `y` about 100× too small. The UKF now
+  checks numerically, when it is built, whether `f(x, t) = f(x, 0) + t` and `h(x, u) = h(x, 0) + u`
+  (new attribute `additive_noise`); when not, it runs the augmented UKF: sigma points on `[x; ξ]`,
+  `[t; u] = L ξ` with `L Lᵀ = mQ`, `f` and `h` evaluated on the same points, no `Q`/`R` added (the
+  cross-covariance `M` and a singular `mQ` are handled exactly). The Monte-Carlo / UKF ratio of the
+  predicted variance goes from ~97 to 1.00 ± 0.01 (degree-5 sets) or 1.03 (wan2000, cpkf).
+  Additive models keep the previous path and give identical results; `NonLinear_UKS` inherits the fix.
+- **`BaseModelFxHx.jacobiens_g` hard-coded the noise Jacobian** `[[I, 0], [dh/dx, I]]`. It is now
+  built from the symbolic `df/dt` and `dh/du`, which changes the EPKF/EPKS on non-additive models
+  (`model_x1_y1_multiplicative_augmented`: `df/dt = diag(1, 1 + x²)`); additive models are unchanged
+  except for `dh/du = 0` on noiseless observations, which multiplies a zero noise.
+
 ---
 
 ## [2.18.1] - 2026-12-04
