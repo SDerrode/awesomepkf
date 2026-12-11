@@ -307,6 +307,11 @@ def _wrap_cho_factor(orig, where):
     return cho_factor_recording
 
 
+# A renamed attribute would make these assignments create new, unused names without error.
+for _mod, _name in ((PKF, "_check_covariance"), (PKF, "_check_invertible"),
+                    (_lpk, "cho_factor"), (_pkfmod, "cho_factor"),
+                    (_lpk, "_dwy_backward_filter"), (_lpk, "_cond_xy")):
+    assert hasattr(_mod, _name), f"{_mod.__name__}.{_name} no longer exists"
 PKF._check_covariance = _recording_check   # this process (and its workers) only
 PKF._check_invertible = _recording_check_invertible
 _lpk.cho_factor = _wrap_cho_factor(cho_factor, "awesomepkf.classes.linear_pks")
@@ -922,7 +927,7 @@ def run_library(cls, param, X, Y, q, control=False, bfilter=None):
     except Exception as e:
         where = None
         for fr in traceback.extract_tb(e.__traceback__):
-            if f"{os.sep}prg{os.sep}" in fr.filename:
+            if any(f"{os.sep}{pkg}{os.sep}" in fr.filename for pkg in ("awesomepkf", "prg")):
                 where = f"{Path(fr.filename).name}:{fr.name}:{fr.lineno}"
         err = {"type": type(e).__name__, "msg": str(e).split("\n")[0], "where": where,
                "step": getattr(e, "step", None),

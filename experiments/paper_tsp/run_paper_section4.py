@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 
 import matplotlib as mpl
+import sys
+
 import numpy as np
 
 mpl.use("Agg")
@@ -215,7 +217,7 @@ def _print_table1(err_e, err_u, err_p, t_epkf, t_upkf, t_ppf):
         print(f"  {label:30s} & {_fmtl(ve):8} & {_fmtl(vu):8} & {_fmtl(vp):8} \\\\")
 
 
-def _run_aug_filter(filter_cls, param_aug, dim_x_pw, shared_data, **kwargs):
+def _run_aug_filter(filter_cls, param_aug, shared_data, **kwargs):
     """Generic helper for the EKF-aug / UKF-aug runs (Table 2)."""
     flt = filter_cls(param=param_aug, sKey=SKEY, verbose=0, **kwargs)
     xt, xh, pp = [], [], []
@@ -227,10 +229,8 @@ def _run_aug_filter(filter_cls, param_aug, dim_x_pw, shared_data, **kwargs):
             xt.append(xt_k)
         xh.append(xu)
         pp.append(step["PXXkp1_update"])
-    # Augmented state is [x, y] — only the x component matters for MSE/MAE.
-    xh_x = [v[:dim_x_pw] for v in xh]
-    pp_x = [p[:dim_x_pw, :dim_x_pw] for p in pp]
-    return compute_errors(flt, xt, xh_x, pp_x)
+    # Augmented state is [x, y]: compute_errors scores the x component itself.
+    return compute_errors(flt, xt, xh, pp)
 
 
 def _print_table2(param_pw, param_aug, shared_data):
@@ -240,12 +240,11 @@ def _print_table2(param_pw, param_aug, shared_data):
     print("─" * 55)
 
     try:
-        dim_x_pw = param_pw.dim_x  # = 1; augmented state is [x, y]
         err_ekf_aug = _run_aug_filter(
-            NonLinear_EPKF, param_aug, dim_x_pw, shared_data
+            NonLinear_EPKF, param_aug, shared_data
         )
         err_ukf_aug = _run_aug_filter(
-            NonLinear_UKF, param_aug, dim_x_pw, shared_data, sigmaSet=SIGMA_SET
+            NonLinear_UKF, param_aug, shared_data, sigmaSet=SIGMA_SET
         )
 
         print(f"{'':20s}  {'EKF-aug':>8}  {'UKF-aug':>8}")
@@ -262,7 +261,8 @@ def _print_table2(param_pw, param_aug, shared_data):
                 f"& {err_ukf_aug[key]:.4f}   \\\\"
             )
     except Exception as exc:
-        print(f"  [WARN] Augmented model failed: {exc}")
+        print(f"  [ERROR] Augmented model failed: {type(exc).__name__}: {exc}")
+        _FAILURES.append(f"Table 2: {exc}")
 
 
 def _generate_figures(epkf, upkf, ppf):
@@ -300,6 +300,10 @@ def _generate_figures(epkf, upkf, ppf):
     )
 
 
+# Runs that raised; a non-empty list makes the script exit with status 1.
+_FAILURES: list[str] = []
+
+
 def main():
     print("\n" + "=" * 65)
     print("  Section 4 — Pairwise model : model_x1_y1_pairwise")
@@ -324,3 +328,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if _FAILURES:
+        # The tables above use the successful runs only: fail loudly.
+        print(f"\n{len(_FAILURES)} run(s) failed:", *_FAILURES, sep="\n  ")
+        sys.exit(1)

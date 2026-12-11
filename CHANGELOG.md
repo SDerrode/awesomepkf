@@ -164,6 +164,15 @@ Results change for the cases below; each fix comes with a test that failed befor
   `key: value` lines and a data file that is not UTF-8 is read as latin-1.
 
 ### Changed
+- `experiments/`, with no change in results:
+  - TSP §4 scripts no longer truncate x̂ and P before `compute_errors`, and they exit with status 1 when
+    a run fails. The tables still print on the successful seeds.
+  - §5 imports `yfinance` only when there is no cache. It prints the sha256, date range and row count of
+    the S&P 500 data, which Yahoo's terms keep out of the repository.
+  - The ENSO data (NOAA, public domain) is versioned with a README giving its source.
+  - `conditioning_exact.py` finds the failing library frame again after the `prg` → `awesomepkf`
+    rename, and it asserts that the functions it replaces still exist.
+  - `experiments/README.md`: corrected the confidence interval, the durations and the figure paths.
 - `model_x1_y1_Gordon_classic` is renamed `model_x1_y1_GordonTI_classic`. Its forcing `8 cos(1.2 k)` is
   frozen at `k = dt`, so it is a time-invariant variant of the Gordon et al. (1993) benchmark, not the
   benchmark itself. The old name still works with a `DeprecationWarning` and is no longer listed.

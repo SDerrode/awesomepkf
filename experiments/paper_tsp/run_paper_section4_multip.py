@@ -15,6 +15,8 @@ Usage (from the repository root):
 from pathlib import Path
 
 import matplotlib as mpl
+import sys
+
 import numpy as np
 
 mpl.use("Agg")
@@ -66,8 +68,7 @@ def _run(filt, N, data_gen=None):
 
 
 def run_one(q_y, seed):
-    mod_pw, param_pw, _mod_aug, param_aug = _build_params(q_y)
-    dim_x_pw = mod_pw.dim_x  # = 1
+    _mod_pw, param_pw, _mod_aug, param_aug = _build_params(q_y)
 
     # ── EPKF (simulate trajectory) ───────────────────────────────────────────
     epkf = NonLinear_EPKF(param=param_pw, sKey=seed, verbose=0)
@@ -84,13 +85,15 @@ def run_one(q_y, seed):
     # ── UKF-aug ──────────────────────────────────────────────────────────────
     ukf = NonLinear_UKF(param=param_aug, sigmaSet=SIGMA_SET, sKey=seed, verbose=0)
     xt_a, xh_a, pp_a, _ii_a, _ss_a = _run(ukf, N, iter(shared))
-    # extract only x component (augmented state = [x, y])
-    xh_x = [xh[:dim_x_pw] for xh in xh_a]
-    pp_x = [p[:dim_x_pw, :dim_x_pw] for p in pp_a]
-    err_a = compute_errors(ukf, xt_a, xh_x, pp_x)
+    # Augmented state is [x, y]: compute_errors scores the x component itself.
+    err_a = compute_errors(ukf, xt_a, xh_a, pp_a)
 
     return (err_e["mse_total"], err_u["mse_total"], err_a["mse_total"],
             err_e["nees_mean"], err_u["nees_mean"], err_a["nees_mean"])
+
+
+# Runs that raised; a non-empty list makes the script exit with status 1.
+_FAILURES: list[str] = []
 
 
 def main():
@@ -112,7 +115,8 @@ def main():
                 mse_e_list.append(mse_e); mse_u_list.append(mse_u); mse_a_list.append(mse_a)
                 nees_e_list.append(nees_e); nees_u_list.append(nees_u); nees_a_list.append(nees_a)
             except Exception as exc:
-                print(f"    seed {seed}: FAILED ({exc})")
+                print(f"    seed {seed}: FAILED ({type(exc).__name__}: {exc})")
+                _FAILURES.append(f"q_y={q_y}, seed {seed}: {exc}")
 
         def _stat(lst):
             a = np.array([v for v in lst if v is not None and np.isfinite(v)])
@@ -201,3 +205,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if _FAILURES:
+        # The tables above use the successful runs only: fail loudly.
+        print(f"\n{len(_FAILURES)} run(s) failed:", *_FAILURES, sep="\n  ")
+        sys.exit(1)

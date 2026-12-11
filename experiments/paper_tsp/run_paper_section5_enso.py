@@ -35,6 +35,7 @@ FIGURES_DIR = REPO_ROOT / "papier_NonLinearPKF" / "figures"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
+# Versioned (NOAA, public domain, extracted 2026-04-21): see the README next to it.
 ENSO_CSV  = DATA_DIR / "enso_nino34_soi.csv"
 TRAIN_CSV = DATA_DIR / "enso_train.csv"
 TEST_CSV  = DATA_DIR / "enso_test.csv"

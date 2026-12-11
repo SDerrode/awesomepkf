@@ -40,8 +40,8 @@ for precision.
 | `classical_vs_couple.py` | Fig. 4 | `python experiments/classical_vs_couple.py` | ~9 min (200 seeds × 9 couplings; `--replot` re-renders from the cache instantly) |
 | `classical_vs_couple_multi.py` | Table IV | `python experiments/classical_vs_couple_multi.py` | ~5 min |
 | `em_identification.py` | Fig. 5 | `python experiments/em_identification.py` | **~40 min** (50 seeds × 100 iters, N=2000; the E-step is the library smoother, not a hand-rolled one) |
-| `em_lrt.py` | Fig. 6 | `python experiments/em_lrt.py` | ~1 min (direct-MLE null + power) |
-| `em_realdata.py` | Fig. 7, Table V | `python experiments/em_realdata.py` | ~2 min (needs the chemostat/S&P data under `data/`) |
+| `em_lrt.py` | Fig. 6 | `python experiments/em_lrt.py` | ~6 min (direct-MLE null + power) |
+| `em_realdata.py` | Fig. 7, Table V | `python experiments/em_realdata.py` | < 1 min (needs the chemostat/S&P data under `data/`) |
 | `lrt_vector.py` | Remark 3 (vector `chi2_pq`) | `python experiments/lrt_vector.py` | ~35 min (two cases, each record by direct maximisation and by the library's EM; `x2y1` or `x2y2` runs one case) |
 | `backaction_oscillator.py` | Fig. 8 (fitted poles) | `python experiments/backaction_oscillator.py` | ~15 min (40 realizations × 4 MLE fits × 2 systems); `... 8` for a quick look |
 | `backaction_tradeoff.py` | Fig. 9 | `python experiments/backaction_tradeoff.py` | ~10 s (self-contained) |
@@ -105,7 +105,7 @@ figures under `figures/` (both git-ignored).
 | Sec. VII, comparison with R^xy = 0 | `python experiments/backaction_oscillator.py` | ~15 min | ~35 % (vs. the R^xy = 0 class, not the paper's class C) |
 | Fig. 5 (Petetin–Desbouvries model) | `python experiments/petetin_kl_comparison.py` | ~5 s | Petetin Eq. (71) **0.47** at R/Q=20, KL_rate ≈ **1e-31** |
 | Sec. VII, state-MSE penalties on that model | `python experiments/estimability_petetin.py` | ~1.5 min | over R/Q = 0.05 → 20: ablated **15704 → 16 %**, likelihood fit **7–130 %**, best stable classical **1180 → 1.2 %** |
-| Table III, Fig. 6 (real data) | `python experiments/em_realdata.py` | ~2 min | as in the full paper |
+| Table III, Fig. 6 (real data) | `python experiments/em_realdata.py` | < 1 min | as in the full paper |
 
 Runtimes measured on a laptop from a clone (`pip install -e .`, Python 3.14).
 
@@ -118,7 +118,7 @@ Runtimes measured on a laptop from a clone (`pip install -e .`, Python 3.14).
 | `classical_vs_couple_multi.py` | at ρ=1, ΔMSE(refit) in **37–123 %** across (p,q) and noise (ablated up to **277 %**; x2y1 ×4: 70 %/160 %, NEES abl. 2.38); couple stays calibrated |
 | `em_identification.py` | `A^xy = 0.395 ± 0.041`, `A^yy = 0.403 ± 0.022` (true 0.4/0.4); monotone log-likelihood |
 | `em_lrt.py` | empirical size **0.037** at α=0.05, mean Λ ≈ 0.985 (χ²₁ mean 1); power rising to **1.0** by A^xy=0.45; predicted χ²₁(λ) curve overlays the empirical power |
-| `em_realdata.py` | chemostat Λ **70.6/102.1**, S&P **95.2/280.5**, wind **3.3 (keep) / 13.6**, negative control (circularly shifted driver) **0.74 (keep)**; learned A^xy CI ≈ **[−0.50, −0.29]**, held-out **+10.3 %** vs classical (Clark–West t=2.90, p=0.002; plain DM is *not* significant) |
+| `em_realdata.py` | chemostat Λ **70.6/102.1**, S&P **95.2/280.5**, wind **3.3 (keep) / 13.6**, negative control (circularly shifted driver) **0.74 (keep)**; learned A^xy CI ≈ **[−0.54, −0.32]**, held-out **+10.3 %** vs classical (Clark–West t=2.90, p=0.002; plain DM is *not* significant) |
 | `lrt_vector.py` | exact (directly maximised) Λ: x2y2 (q=p=2) mean ≈ 3.8 (dof pq=4), size ≈ 0.04 — tracks χ²₄; x2y1 (q=1<p, observable but ill-conditioned) mean ≈ 2.0, size ≈ 0.05 — tracks χ²₂. The EM-only column (x2y1) has mean ≈ 1, size ≈ 0.01: EM stops before the maximum along the weak direction |
 | `backaction_oscillator.py` | out-of-class oscillator: pairwise lowers held-out error **~35 %** (Diebold–Mariano p<1e-20), complex poles in **40/40** runs vs classical real **0/40**; in-class control (A^xy=0 truth): **≈0 %** (n.s.) |
 | `backaction_tradeoff.py` | LRT power saturates by A^xy≈0.4; the classical state-MSE penalty keeps rising to ~20 % (testability ≠ estimability) |
@@ -129,8 +129,8 @@ Runtimes measured on a laptop from a clone (`pip install -e .`, Python 3.14).
 
 ## Outputs
 
-- `em_identification.py` → `experiments/em_coupling.pdf` (+ `.png` preview)
-- `em_lrt.py` → `experiments/em_lrt.pdf` (+ `.png` preview)
+- `em_identification.py` → `figures/em_coupling.pdf` (+ `.png` preview)
+- `em_lrt.py` → `figures/em_lrt.pdf` (+ `em_lrt_preview.png`)
 - `classical_vs_couple.py` → `figures/classical_vs_couple.pdf` (+ `.png`; `--replot` re-renders from the cached `figures/classical_vs_couple_data.npz`)
 - `classical_vs_couple_multi.py` → prints a table to stdout
 - `lrt_vector.py` → `experiments/lrt_vector_<case>.json` (`both` by default; + prints the size table)

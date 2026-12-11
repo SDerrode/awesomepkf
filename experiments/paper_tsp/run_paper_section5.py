@@ -44,7 +44,6 @@ import numpy as np
 mpl.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
-import yfinance as yf
 
 # ── paths ──────────────────────────────────────────────────────────────────────
 REPO_ROOT   = Path(__file__).resolve().parents[2]
@@ -92,7 +91,10 @@ def download_sp500():
     """Download S&P 500 OHLCV from Yahoo Finance and cache."""
     if RAW_CSV.exists():
         print(f"  Cache found: {RAW_CSV.relative_to(REPO_ROOT)}")
+        _print_fingerprint(RAW_CSV)
         return
+
+    import yfinance as yf  # only needed without the cache; not a dependency of the library
 
     print(f"  Downloading {TICKER} ({FULL_START} → {FULL_END}) via yfinance …")
     df = yf.download(TICKER, start=FULL_START, end=FULL_END,
@@ -105,6 +107,19 @@ def download_sp500():
     df = df[["Open", "High", "Low", "Close"]].dropna()
     df.to_csv(RAW_CSV)
     print(f"  Saved {len(df)} rows → {RAW_CSV.relative_to(REPO_ROOT)}")
+    _print_fingerprint(RAW_CSV)
+
+
+def _print_fingerprint(csv_path):
+    """Identify the data used: Yahoo's terms limit redistribution, so the CSV is not
+    versioned and its sha256, date range and row count are printed instead."""
+    import hashlib
+
+    import pandas as pd
+
+    sha = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    dates = pd.read_csv(csv_path, index_col=0).index
+    print(f"  Data: sha256 {sha}, {dates[0]} → {dates[-1]}, {len(dates)} rows")
 
 
 def compute_sv_series(csv_path):

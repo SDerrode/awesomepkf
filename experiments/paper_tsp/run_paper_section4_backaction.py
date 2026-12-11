@@ -17,6 +17,8 @@ Usage (from the repository root):
 from pathlib import Path
 
 import matplotlib as mpl
+import sys
+
 import numpy as np
 
 mpl.use("Agg")
@@ -97,6 +99,10 @@ def run_one(b, seed):
     )
 
 
+# Runs that raised; a non-empty list makes the script exit with status 1.
+_FAILURES: list[str] = []
+
+
 def main():
     print("\n" + "=" * 65)
     print("  Section 4 — Back-action: EPKF/UPKF vs naive EKF")
@@ -115,7 +121,8 @@ def main():
                 mse_e_l.append(me); mse_u_l.append(mu); mse_n_l.append(mn)
                 nees_e_l.append(ne); nees_u_l.append(nu); nees_n_l.append(nn)
             except Exception as exc:
-                print(f"    seed {seed}: FAILED ({exc})")
+                print(f"    seed {seed}: FAILED ({type(exc).__name__}: {exc})")
+                _FAILURES.append(f"b={b}, seed {seed}: {exc}")
 
         def _stat(lst):
             a = np.array([v for v in lst if v is not None and np.isfinite(v)])
@@ -175,3 +182,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if _FAILURES:
+        # The tables above use the successful runs only: fail loudly.
+        print(f"\n{len(_FAILURES)} run(s) failed:", *_FAILURES, sep="\n  ")
+        sys.exit(1)
