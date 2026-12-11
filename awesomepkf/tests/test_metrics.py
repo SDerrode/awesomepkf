@@ -48,3 +48,14 @@ def test_collapsed_covariance_gives_infinite_nees_and_nan_is_counted() -> None:
     rep = compute_errors(_model(1, 1), x_true, x_hat, P)
     assert rep["nees_mean"] == 1.0
     assert rep["nees_steps_dropped"] == 2
+
+
+def test_inputs_of_different_lengths_are_rejected() -> None:
+    """One extra P used to pair every step with the wrong covariance, silently."""
+    import pytest
+
+    x = [np.ones((1, 1))] * 5
+    with pytest.raises(ValueError, match="one entry per step"):
+        compute_errors(_model(1, 1), x, x, [np.eye(1)] * 6)
+    with pytest.raises(ValueError, match="one entry per step"):
+        compute_errors(_model(1, 1), x[:1], x, [np.eye(1)] * 5)

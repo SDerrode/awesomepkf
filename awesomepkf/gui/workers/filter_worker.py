@@ -192,8 +192,8 @@ def _metrics(
     # (PF/PPF store a placeholder at k=0 only).
     innov = S_list = None
     if innovations and all(s.get("ikp1") is not None and s.get("Skp1") is not None for s in hist):
-        innov = np.array([s["ikp1"].ravel() for s in hist])
-        S_list = [s["Skp1"] for s in hist]
+        innov = np.array([s["ikp1"].ravel() for s in rows])
+        S_list = [s["Skp1"] for s in rows]
     return compute_errors(
         runner.runner_instance,
         [s["xkp1"] for s in rows], [s[x_key] for s in rows], [s.get(P_key) for s in rows],

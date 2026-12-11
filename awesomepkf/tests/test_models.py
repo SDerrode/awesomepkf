@@ -198,3 +198,23 @@ def test_underflow_is_not_a_numerical_error():
     m = ModelFactoryNonLinear.create("model_x1_y1_LotkaVolterra_pairwise")
     out = m.g(np.array([[2.0], [22.0]]), np.array([[-800.0], [0.0]]), 1.0)
     assert np.all(np.isfinite(out))
+
+
+@pytest.mark.parametrize("augmented, base", [
+    ("model_x1_y1_augmented", "model_x1_y1_pairwise"),
+    ("model_x2_y1_augmented", "model_x2_y1_pairwise"),
+    ("model_x2_y2_augmented", "model_x2_y2_pairwise"),
+    ("model_x1_y1_multiplicative_augmented", "model_x1_y1_multiplicative"),
+])
+def test_augmented_model_reproduces_its_pairwise_base(augmented, base):
+    """g_aug([x; y; y], [t; u; 0]) = [g(x, y; t, u); y_next]. The augmented models are built by
+    SymPy substitution, where a failed substitution only logs a warning."""
+    ma, mb = ModelFactoryNonLinear.create(augmented), ModelFactoryNonLinear.create(base)
+    rng = np.random.default_rng(0)
+    z = rng.uniform(0.1, 0.9, (mb.dim_xy, 1))
+    noise = rng.uniform(-0.2, 0.2, (mb.dim_xy, 1))
+    z_aug = np.vstack([z, z[mb.dim_x:]])
+    noise_aug = np.vstack([noise, np.zeros((ma.dim_xy - mb.dim_xy, 1))])
+    g_aug, g = ma.g(z_aug, noise_aug, 1.0), mb.g(z, noise, 1.0)
+    np.testing.assert_allclose(g_aug[: mb.dim_xy], g, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(g_aug[mb.dim_xy:], g[mb.dim_x:], rtol=1e-12, atol=1e-12)

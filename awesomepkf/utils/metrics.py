@@ -111,6 +111,15 @@ def compute_errors(
         - ``list_maes_X_and_Y``  : list[float] — per-component MAE (augmented models only)
     """
     N = len(x_true)
+    # One entry per step in every list: a shifted list would pair steps wrongly
+    # (or broadcast) and return plausible numbers.
+    lengths = {"x_true": N, "x_hat": len(x_hat), "P_list": len(P_list)}
+    if i_list is not None:
+        lengths["i_list"] = len(i_list)
+    if S_list is not None:
+        lengths["S_list"] = len(S_list)
+    if len(set(lengths.values())) != 1:
+        raise ValueError(f"compute_errors: inputs must have one entry per step, got {lengths}.")
     errors = (np.hstack(x_true).T - np.hstack(x_hat).T).reshape(N, -1)
     tab_Pk = np.stack(P_list, axis=0)
 

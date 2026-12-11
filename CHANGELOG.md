@@ -164,6 +164,13 @@ Behaviour on bad input or in crash paths only; no numerical result changes.
   the error computation, which needs the true states, is skipped.
 - `FilterRunner.run()` with `verbose=0` no longer computes the error report, which only verbose > 0
   displays. Callers at `verbose=0` (GUI) compute their own metrics.
+- `compute_errors` raises `ValueError` when its lists do not have one entry per step. Before, one extra
+  covariance paired every step with the wrong `P`, and a short `x_true` was broadcast, both silently.
+  The GUI now takes the innovations from the same steps as the states.
+- New tests:
+  - The augmented nonlinear models are pinned to their pairwise base: `g_aug([x; y; y]) = [g(x, y); y']`.
+  - `NNModel` (TSP section 5): Jacobian against finite differences, batch evaluation, same seed giving
+    the same network. These tests are skipped without torch.
 - GUI internals:
   - The sweep and headless runner reuse `FilterWorker.execute()` instead of their own copies of the
     smoother replay and of the metrics.
