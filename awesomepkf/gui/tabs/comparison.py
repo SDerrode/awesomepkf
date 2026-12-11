@@ -313,6 +313,8 @@ class ComparisonTab(QWidget):
         self._thread.start()
 
     def _on_one_finished(self, payload: dict[str, Any], job: FilterJob) -> None:
+        if payload.get("cancelled"):
+            return
         spec = FILTER_SPECS[job.filter_name]
         self._all_results[spec.acronym]   = payload.get("metrics") or {}
         self._all_histories[spec.acronym] = payload.get("history") or []

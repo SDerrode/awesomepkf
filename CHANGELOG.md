@@ -97,6 +97,13 @@ Results change for the cases below; each fix comes with a test that failed befor
   `model_x1_y1_AQ_classic` (`B ≠ I`) the dynamics EM found spurious couple blocks (`A_xy ≈ -0.18`,
   `A_yy ≈ -0.14` instead of 0). Both now use `B mQ Bᵀ`; models with `B = I` (the `*_AQ_pairwise`
   ones) are unchanged.
+- **GUI**:
+  - Cancel now frees the tab. Before, the Run button stayed grey until restart.
+  - Closing the window during a run waits for it to stop. Before, the process aborted (SIGABRT).
+  - PF and PPF show NIS as "—", in the tables and in headless mode. Before, a fake `0.0000` came from
+    a placeholder innovation at k=0.
+  - An untouched parameter panel no longer sends `R_MIN=0` on `model_x2_y1_classic`. The spinbox's
+    6-decimal rounding of `1e-8` was read as a user change. Results change for that model in the GUI.
 
 ### Removed
 - `awesomepkf.utils.csv_to_parquet` (a standalone CSV → Parquet converter) and the model method

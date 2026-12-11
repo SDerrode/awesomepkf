@@ -309,6 +309,9 @@ class SmootherTab(QWidget):
     # ------------------------------------------------------------------
 
     def _on_finished(self, payload: dict[str, Any]) -> None:
+        if payload.get("cancelled"):
+            self.lbl_status.setText("Cancelled.")
+            return
         self._last_result = payload
         history = payload.get("history") or []
         filt_metrics = payload.get("metrics") or {}

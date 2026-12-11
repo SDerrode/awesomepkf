@@ -67,7 +67,10 @@ class ParamPanel(QGroupBox):
             spin.valueChanged.connect(self.overrides_changed.emit)
             self._form.addRow(f"{key}:", spin)
             self._spinboxes[key] = spin
-            self._defaults[key] = val
+            # Default = the value the spinbox shows, so 6-decimal rounding
+            # (e.g. R_MIN=1e-8 -> 0) is not read back as a user override.
+            # shortcut: such tiny values cannot be edited here; use a TOML override.
+            self._defaults[key] = float(spin.value())
 
     def overrides(self) -> dict[str, float]:
         """Return only those values that differ from the model default."""

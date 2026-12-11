@@ -46,7 +46,7 @@ class FilterJob:
 class FilterWorker(QObject):
     """Run one :class:`FilterJob` and emit signals on the main thread."""
 
-    finished = pyqtSignal(object)        # emits {"history": [...], "metrics": {...}}
+    finished = pyqtSignal(object)        # {"history": [...], "metrics": {...}}, or {"cancelled": True}
     failed   = pyqtSignal(Exception)
     progress = pyqtSignal(str)           # short status messages
 
@@ -73,7 +73,7 @@ class FilterWorker(QObject):
             self.progress.emit("Building filter…")
             runner = self._build_runner()
             if self._cancelled:
-                self.failed.emit(RuntimeError("Cancelled before start"))
+                self.finished.emit({"cancelled": True})
                 return
 
             self.progress.emit("Running filter…")
@@ -81,6 +81,7 @@ class FilterWorker(QObject):
 
             if self._cancelled:
                 self.progress.emit("Cancelled.")
+                self.finished.emit({"cancelled": True})
                 return
 
             self.progress.emit("Computing metrics…")
@@ -201,6 +202,9 @@ class FilterWorker(QObject):
         from prg.utils.metrics import compute_errors
 
         hist = runner.runner_instance.history._history
+        # Same rule as the library: NIS only when every step has an innovation
+        # (PF/PPF store a placeholder at k=0 only).
+        has_innov = all(s.get("ikp1") is not None and s.get("Skp1") is not None for s in hist)
         x_true, x_hat, P_list, innov, S_list = [], [], [], [], []
         for step in hist:
             if step.get("xkp1") is not None:
@@ -209,9 +213,8 @@ class FilterWorker(QObject):
                 x_hat.append(step["Xkp1_update"])
             if step.get("PXXkp1_update") is not None:
                 P_list.append(step["PXXkp1_update"])
-            if step.get("ikp1") is not None:
+            if has_innov:
                 innov.append(step["ikp1"].ravel())
-            if step.get("Skp1") is not None:
                 S_list.append(step["Skp1"])
 
         # Without ground truth we can't compute MSE / MAE / NEES.

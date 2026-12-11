@@ -49,3 +49,36 @@ def test_save_then_load_via_main_window(qtbot, tmp_path, monkeypatch):
 
     reloaded = load_config(target)
     assert reloaded == cfg
+
+
+def _start_sweep(win):
+    s = win.sensitivity_tab
+    s.cmb_model.setCurrentText("model_x1_y1_pairwise")
+    s.spn_steps.setValue(500)
+    s.spn_seeds.setValue(20)
+    s._on_run()
+    return s
+
+
+def test_cancel_frees_the_sensitivity_tab(qtbot):
+    from awesomepkf.gui.main_window import MainWindow
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    s = _start_sweep(win)
+    s._on_cancel()
+    qtbot.waitUntil(lambda: s._thread is None, timeout=30_000)
+    assert s.btn_run.isEnabled()
+
+
+def test_close_during_a_run_stops_the_thread(qtbot):
+    """Closing mid-run used to destroy a running QThread (SIGABRT)."""
+    from awesomepkf.gui.main_window import MainWindow
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    s = _start_sweep(win)
+    thread = s._thread
+    assert thread.isRunning()
+    win.close()
+    assert not thread.isRunning()

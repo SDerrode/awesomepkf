@@ -74,8 +74,10 @@ def _run(cfg: SessionConfig, n_steps: int, seed: int) -> tuple[dict, str]:
                  "nees_mean": None, "nis_mean": None}, spec.acronym)
 
     import numpy as np
-    innov = [s["ikp1"].ravel() for s in hist if s.get("ikp1") is not None]
-    S_lst = [s["Skp1"] for s in hist if s.get("Skp1") is not None]
+    # NIS only when every step has an innovation (PF/PPF: placeholder at k=0 only).
+    has_innov = all(s.get("ikp1") is not None and s.get("Skp1") is not None for s in hist)
+    innov = [s["ikp1"].ravel() for s in hist] if has_innov else []
+    S_lst = [s["Skp1"] for s in hist] if has_innov else []
     metrics = compute_errors(
         runner.runner_instance, x_true, x_hat, P_list,
         np.array(innov) if innov else None,
@@ -91,5 +93,5 @@ def _print_metrics(label: str, metrics: dict, cfg: SessionConfig, n: int, seed: 
     print()
     for key in ("mse_total", "mae_total", "nees_mean", "nis_mean"):
         v = metrics.get(key)
-        s = "—" if v is None else f"{float(v):.4f}"
+        s = f"{v:.4f}" if isinstance(v, (int, float)) else "—"
         print(f"    {key:12s} = {s}")

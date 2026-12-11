@@ -194,6 +194,8 @@ class SingleRunTab(QWidget):
     # ------------------------------------------------------------------
 
     def _on_finished(self, payload: dict[str, Any]) -> None:
+        if payload.get("cancelled"):
+            return
         self._last_result = payload
         history = payload.get("history") or []
         metrics = payload.get("metrics") or {}

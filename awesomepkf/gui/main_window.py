@@ -164,6 +164,17 @@ class MainWindow(QMainWindow):
             self.move(pos)
 
     def closeEvent(self, ev) -> None:
+        # Destroying a running QThread aborts the process: cancel, then wait.
+        # shortcut: a filter is not interrupted mid-run, so closing can block
+        # until the current run ends; upgrade to a per-step cancel if runs get long.
+        tabs = (self.single_run_tab, self.smoother_tab, self.comparison_tab, self.sensitivity_tab)
+        for tab in tabs:
+            if tab._worker is not None:
+                tab._on_cancel()
+        for tab in tabs:
+            if tab._thread is not None:
+                tab._thread.quit()
+                tab._thread.wait()
         self._settings.setValue("MainWindow/size", self.size())
         self._settings.setValue("MainWindow/pos", self.pos())
         super().closeEvent(ev)

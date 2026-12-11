@@ -58,3 +58,13 @@ def test_unknown_model_shows_error(qtbot):
     # Should not raise — error rendered as label.
     w.load_model("model_does_not_exist")
     assert w._spinboxes == {}
+
+
+def test_untouched_panel_gives_no_override_for_tiny_defaults(qtbot):
+    """R_MIN=1e-8 shows as 0.000000: an untouched panel must not send R_MIN=0."""
+    from awesomepkf.gui.widgets.param_panel import ParamPanel
+
+    w = ParamPanel()
+    qtbot.addWidget(w)
+    w.load_model("model_x2_y1_classic")
+    assert w.overrides() == {}

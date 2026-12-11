@@ -78,9 +78,8 @@ class SweepWorker(QObject):
 
     def run(self) -> None:
         try:
-            results = self._run_sweep()
-            if not self._cancelled:
-                self.finished.emit(results)
+            # Always emit: the tab frees its thread on finished/failed.
+            self.finished.emit(self._run_sweep())
         except Exception as exc:
             self.failed.emit(exc)
 
