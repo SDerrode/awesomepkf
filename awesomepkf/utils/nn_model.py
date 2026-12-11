@@ -96,7 +96,7 @@ class NNModel(BaseModelNonLinear):
         if not _TORCH_AVAILABLE:
             raise ImportError(
                 "NNModel requires PyTorch. Install it with:\n"
-                "  pip install awesomepkf[nn]\n"
+                '  pip install "awesomepkf[nn]"\n'
                 "or:\n"
                 "  pip install torch"
             )

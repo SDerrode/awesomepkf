@@ -167,6 +167,15 @@ Results change for the cases below; each fix comes with a test that failed befor
   `model_x1_y1_ExpSaturant_classic` fails).
 
 ### Changed
+- Packaging:
+  - New command `awesomepkf-gui`. Without PyQt6, the GUI now says to install `"awesomepkf[gui]"`
+    instead of failing on a bare `ModuleNotFoundError`.
+  - The `gui` extra no longer installs `pytest-qt`. The GUI tests use the new extra `gui-test`.
+  - The `NNModel` install hint quotes `"awesomepkf[nn]"`, which zsh needs.
+  - The CI build job runs `twine check` and smoke-tests the installed wheel.
+  - A test keeps `__version__` equal to the package version.
+  - `apidoc/installation.md`: the GUI is shipped. `rich` and `chardet` are extras, now listed
+    (`pretty`, `encodings`).
 - CI runs the GUI tests (PyQt6, offscreen). The PyPI publish workflow now checks that the tag matches
   the package version and runs the tests before building. Only a separate job, after the build
   succeeds, holds the publishing token.

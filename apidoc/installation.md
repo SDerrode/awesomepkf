@@ -24,9 +24,12 @@ print(awesomepkf.__version__)
 
 | Extra | Installs | For |
 |---|---|---|
+| `pretty` | `rich` | coloured tables in the console (plain text without it) |
+| `encodings` | `chardet` | reading data files that are not UTF-8 (latin-1 is assumed without it) |
 | `nn` | `torch` | the neural-network model of the paper's real-data experiment |
-| `gui` | `PyQt6`, `tomli-w`, `pytest-qt` | the PyQt6 interface (not part of the published package) and its tests |
+| `gui` | `PyQt6`, `tomli-w` | the PyQt6 interface, launched with `awesomepkf-gui` or `python -m awesomepkf.gui` |
 | `dev` | `pytest`, `pytest-cov`, `tomli-w` | running the test suite |
+| `gui-test` | `gui` + `dev` + `pytest-qt` | running the GUI tests |
 | `notebooks` | `nbmake`, `ipykernel` | executing the tutorial notebooks |
 | `docs` | `mkdocs-material`, `mkdocstrings[python]` | building this documentation |
 | `all` | everything above except `docs` | |
@@ -49,7 +52,7 @@ are not shipped in the wheel: run them from a clone of the repository.
 
 ## Dependencies
 
-numpy, scipy, matplotlib, pandas, rich, chardet, sympy (plus tomli on Python < 3.11). Public
+numpy ≥ 1.25, scipy, matplotlib, pandas, sympy ≥ 1.14 (plus tomli on Python < 3.11). Public
 names are imported lazily, so `import awesomepkf` stays fast and only the parts you use load
 their dependencies (sympy for the nonlinear models, matplotlib for plots…).
 

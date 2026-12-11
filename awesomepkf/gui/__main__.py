@@ -41,13 +41,19 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --no-gui requires --config", file=sys.stderr)
         return 2
 
-    if args.no_gui:
-        from awesomepkf.gui.headless import run_headless
+    try:
+        if args.no_gui:
+            from awesomepkf.gui.headless import run_headless
 
-        return run_headless(args.config)
+            return run_headless(args.config)
 
-    # GUI mode — import lazily so that --no-gui works on machines without a display.
-    from awesomepkf.gui.app import run_gui
+        # GUI mode — import lazily so that --no-gui works on machines without a display.
+        from awesomepkf.gui.app import run_gui
+    except ModuleNotFoundError as e:
+        if not (e.name or "").startswith("PyQt6"):
+            raise
+        print('error: the GUI needs PyQt6. Install it with: pip install "awesomepkf[gui]"', file=sys.stderr)
+        return 1
 
     return run_gui(initial_config=args.config)
 

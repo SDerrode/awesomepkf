@@ -227,3 +227,24 @@ def test_error_report_is_only_computed_when_displayed(monkeypatch, verbose, comp
     FilterRunner("pkf", "model_x1_y1_AQ_classic", mode="simulation", N=10, sKey=0,
                  options=RunOptions(verbose=verbose, plot=False, save_history=False)).run()
     assert bool(calls) is computed
+
+
+def test_version_matches_the_installed_metadata():
+    """__version__ is written by hand next to pyproject's version: keep them equal."""
+    from importlib.metadata import version
+
+    import awesomepkf
+
+    assert awesomepkf.__version__ == version("awesomepkf")
+
+
+def test_gui_without_pyqt6_says_which_extra_to_install(monkeypatch, capsys):
+    import sys
+
+    from awesomepkf.gui.__main__ import main
+
+    monkeypatch.setitem(sys.modules, "PyQt6", None)  # makes "import PyQt6..." fail
+    for mod in [m for m in sys.modules if m.startswith(("PyQt6.", "awesomepkf.gui.app"))]:
+        monkeypatch.delitem(sys.modules, mod)
+    assert main([]) == 1
+    assert 'pip install "awesomepkf[gui]"' in capsys.readouterr().err

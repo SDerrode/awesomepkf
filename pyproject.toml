@@ -61,8 +61,11 @@ nn = [
 gui = [
     "PyQt6>=6.6",
     "tomli-w>=1.0",
-    # pytest-qt requires a Qt binding at import time; pair it with PyQt6
-    # so installing [dev] alone (no GUI) does not break ``pytest`` collection.
+]
+# GUI test suite. pytest-qt needs a Qt binding at import time, so it is kept out of [dev]
+# (installing [dev] alone must not break pytest collection) and out of [gui] (end users).
+gui-test = [
+    "awesomepkf[gui,dev]",
     "pytest-qt>=4.4",
 ]
 dev = [
@@ -104,6 +107,9 @@ awesomepkf-ukf         = "awesomepkf.run_nonlinear_ukf:main"
 awesomepkf-ppf         = "awesomepkf.run_nonlinear_ppf:main"
 awesomepkf-pf          = "awesomepkf.run_nonlinear_pf:main"
 awesomepkf-fit-pkf     = "awesomepkf.run_learn_pmm:main"
+
+[project.gui-scripts]
+awesomepkf-gui         = "awesomepkf.gui.__main__:main"
 
 [project.urls]
 Homepage   = "https://github.com/SDerrode/awesomepkf"
