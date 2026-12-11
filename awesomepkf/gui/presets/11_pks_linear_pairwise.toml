@@ -1,0 +1,9 @@
+label = "PKF + PKS — linear pairwise smoothing (paper §2.5)"
+
+[filter]
+name = "pkf"
+smoother = true
+joseph = true
+
+[model]
+name = "model_x1_y1_AQ_pairwise"

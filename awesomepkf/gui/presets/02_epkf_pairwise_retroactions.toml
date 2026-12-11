@@ -1,0 +1,7 @@
+label = "EPKF on the retroactions pairwise model (paper §4.1)"
+
+[filter]
+name = "epkf"
+
+[model]
+name = "model_x1_y1_pairwise"

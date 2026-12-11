@@ -1,0 +1,10 @@
+label = "UPKF + UPKS — sigma-point pairwise smoothing (Wan2000)"
+
+[filter]
+name = "upkf"
+sigma_set = "wan2000"
+smoother = true
+joseph = true
+
+[model]
+name = "model_x1_y1_pairwise"

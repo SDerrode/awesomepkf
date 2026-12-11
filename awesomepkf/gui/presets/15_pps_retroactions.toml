@@ -1,0 +1,9 @@
+label = "PPF + PPS — particle FFBSm smoothing (300 particles)"
+
+[filter]
+name = "ppf"
+n_particles = 300
+smoother = true
+
+[model]
+name = "model_x1_y1_pairwise"

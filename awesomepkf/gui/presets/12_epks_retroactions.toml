@@ -1,0 +1,9 @@
+label = "EPKF + EPKS — nonlinear pairwise smoothing (retroactions model)"
+
+[filter]
+name = "epkf"
+smoother = true
+joseph = true
+
+[model]
+name = "model_x1_y1_pairwise"

@@ -1,0 +1,7 @@
+label = "EPKF on the 2D-state / 2D-obs pairwise model (paper appendix E.2)"
+
+[filter]
+name = "epkf"
+
+[model]
+name = "model_x2_y2_pairwise"

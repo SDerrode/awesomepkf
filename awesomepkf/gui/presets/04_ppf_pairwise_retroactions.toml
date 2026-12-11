@@ -1,0 +1,8 @@
+label = "PPF (500 particles) on the retroactions pairwise model"
+
+[filter]
+name = "ppf"
+n_particles = 500
+
+[model]
+name = "model_x1_y1_pairwise"

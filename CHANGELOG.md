@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   if `g` could not be evaluated). The check uses a private random generator: the filter's random
   stream is unchanged.
 - Tests `TestPPFAdditiveNoiseCheck` in `awesomepkf/tests/test_particle_filters.py`.
+- The PyQt6 graphical interface `awesomepkf.gui` (`python -m awesomepkf.gui`, extra `[gui]`) is now
+  versioned and shipped with the package: single run, comparison, sensitivity sweep, smoother tabs,
+  TOML presets (`awesomepkf/gui/presets/`), and the headless runner `awesomepkf.gui.headless`. Its
+  `[model.overrides]` reach the model (see Fixed). Tests in `awesomepkf/gui/tests/` (pytest-qt).
 
 ### Fixed
 Results change for the cases below; each fix comes with a test that failed before it.

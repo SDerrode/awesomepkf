@@ -1,0 +1,169 @@
+"""Top-level :class:`MainWindow` with one ``QTabWidget``."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from prg.gui import __version__
+from prg.gui.app import APP_NAME, ORG_NAME
+from prg.gui.session import SessionConfig, load_config
+from prg.gui.tabs.comparison import ComparisonTab
+from prg.gui.tabs.demo_gallery import DemoGalleryTab
+from prg.gui.tabs.sensitivity import SensitivityTab
+from prg.gui.tabs.single_run import SingleRunTab
+from prg.gui.tabs.smoother import SmootherTab
+from PyQt6.QtCore import QSettings, QSize
+from PyQt6.QtGui import QAction
+from PyQt6.QtWidgets import (
+    QFileDialog,
+    QMainWindow,
+    QMessageBox,
+    QStatusBar,
+    QTabWidget,
+)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, initial_config: Path | None = None) -> None:
+        super().__init__()
+        self.setWindowTitle(f"awesomepkf — Pairwise Kalman Filter GUI  v{__version__}")
+        self._settings = QSettings(ORG_NAME, APP_NAME)
+
+        # ── Tabs ────────────────────────────────────────────────────────────
+        self._tabs = QTabWidget(self)
+        self.single_run_tab = SingleRunTab(self)
+        self.smoother_tab = SmootherTab(self)
+        self.comparison_tab = ComparisonTab(self)
+        self.sensitivity_tab = SensitivityTab(self)
+        self.demo_gallery_tab = DemoGalleryTab(self)
+
+        self._tabs.addTab(self.single_run_tab, "Single Run")
+        self._tabs.addTab(self.smoother_tab, "Smoother")
+        self._tabs.addTab(self.comparison_tab, "Comparison")
+        self._tabs.addTab(self.sensitivity_tab, "Sensitivity")
+        self._tabs.addTab(self.demo_gallery_tab, "Demo Gallery")
+        self.setCentralWidget(self._tabs)
+
+        # Demo Gallery → Single Run wiring
+        self.demo_gallery_tab.preset_loaded.connect(self._apply_preset)
+
+        # ── Menu ────────────────────────────────────────────────────────────
+        self._build_menu()
+
+        # ── Status bar ──────────────────────────────────────────────────────
+        self.setStatusBar(QStatusBar(self))
+        self.statusBar().showMessage("Ready")
+
+        # ── Restore geometry ────────────────────────────────────────────────
+        self._restore_geometry()
+
+        # ── Optional pre-load ───────────────────────────────────────────────
+        if initial_config is not None:
+            try:
+                cfg = load_config(initial_config)
+                self.single_run_tab.apply_config(cfg)
+                self._tabs.setCurrentWidget(self.single_run_tab)
+                self.statusBar().showMessage(f"Loaded config: {initial_config}")
+            except Exception as exc:
+                QMessageBox.warning(
+                    self, "Config load failed",
+                    f"Could not load {initial_config}:\n{exc}",
+                )
+
+    # ------------------------------------------------------------------
+    # Menu / actions
+    # ------------------------------------------------------------------
+
+    def _build_menu(self) -> None:
+        bar = self.menuBar()
+        file_menu = bar.addMenu("&File")
+
+        act_load = QAction("&Load config…", self)
+        act_load.setShortcut("Ctrl+O")
+        act_load.triggered.connect(self._on_load_config)
+        file_menu.addAction(act_load)
+
+        act_save = QAction("&Save config…", self)
+        act_save.setShortcut("Ctrl+S")
+        act_save.triggered.connect(self._on_save_config)
+        file_menu.addAction(act_save)
+
+        file_menu.addSeparator()
+
+        act_quit = QAction("&Quit", self)
+        act_quit.setShortcut("Ctrl+Q")
+        act_quit.triggered.connect(self.close)
+        file_menu.addAction(act_quit)
+
+        help_menu = bar.addMenu("&Help")
+        act_about = QAction("&About", self)
+        act_about.triggered.connect(self._on_about)
+        help_menu.addAction(act_about)
+
+    def _on_load_config(self) -> None:
+        path_str, _ = QFileDialog.getOpenFileName(
+            self, "Load config", "", "TOML files (*.toml)",
+        )
+        if not path_str:
+            return
+        try:
+            cfg = load_config(Path(path_str))
+        except Exception as exc:
+            QMessageBox.critical(self, "Load failed", str(exc))
+            return
+        self.single_run_tab.apply_config(cfg)
+        self.smoother_tab.apply_config(cfg)
+        self.comparison_tab.apply_config(cfg)
+        self.sensitivity_tab.apply_config(cfg)
+        self._tabs.setCurrentWidget(self.single_run_tab)
+        self.statusBar().showMessage(f"Loaded {path_str}")
+
+    def _on_save_config(self) -> None:
+        cfg = self.single_run_tab.current_config()
+        path_str, _ = QFileDialog.getSaveFileName(
+            self, "Save config", "config.toml", "TOML files (*.toml)",
+        )
+        if not path_str:
+            return
+        try:
+            cfg.save(Path(path_str))
+        except Exception as exc:
+            QMessageBox.critical(self, "Save failed", str(exc))
+            return
+        self.statusBar().showMessage(f"Saved {path_str}")
+
+    def _on_about(self) -> None:
+        QMessageBox.about(
+            self, "About awesomepkf",
+            f"<b>awesomepkf GUI</b> v{__version__}<br><br>"
+            "Pairwise Kalman Filter (PKF) and variants — "
+            "linear and nonlinear state estimation.<br><br>"
+            "© Stéphane Derrode — AGPL-3.0",
+        )
+
+    def _apply_preset(self, cfg: SessionConfig) -> None:
+        self.single_run_tab.apply_config(cfg)
+        self.smoother_tab.apply_config(cfg)
+        self.comparison_tab.apply_config(cfg)
+        self.sensitivity_tab.apply_config(cfg)
+        # If the preset explicitly asks for the smoother, jump to the
+        # Smoother tab; otherwise land on Single Run (legacy behaviour).
+        target = self.smoother_tab if cfg.smoother else self.single_run_tab
+        self._tabs.setCurrentWidget(target)
+        self.statusBar().showMessage(f"Loaded preset: {cfg.label}")
+
+    # ------------------------------------------------------------------
+    # Geometry persistence
+    # ------------------------------------------------------------------
+
+    def _restore_geometry(self) -> None:
+        size = self._settings.value("MainWindow/size", QSize(1100, 720), type=QSize)
+        self.resize(size)
+        pos = self._settings.value("MainWindow/pos", None)
+        if pos is not None:
+            self.move(pos)
+
+    def closeEvent(self, ev) -> None:
+        self._settings.setValue("MainWindow/size", self.size())
+        self._settings.setValue("MainWindow/pos", self.pos())
+        super().closeEvent(ev)

@@ -1,0 +1,8 @@
+label = "UPKF (Wan2000) on the multiplicative-noise pairwise model (paper §4.2)"
+
+[filter]
+name = "upkf"
+sigma_set = "wan2000"
+
+[model]
+name = "model_x1_y1_multiplicative"

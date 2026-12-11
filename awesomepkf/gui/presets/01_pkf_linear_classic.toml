@@ -1,0 +1,7 @@
+label = "Linear PKF — classical AQ model (1D)"
+
+[filter]
+name = "pkf"
+
+[model]
+name = "model_x1_y1_AQ_classic"

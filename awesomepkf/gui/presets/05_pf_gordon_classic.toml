@@ -1,0 +1,8 @@
+label = "Bootstrap PF on the Gordon classical (non-pairwise) model"
+
+[filter]
+name = "pf"
+n_particles = 300
+
+[model]
+name = "model_x1_y1_Gordon_classic"

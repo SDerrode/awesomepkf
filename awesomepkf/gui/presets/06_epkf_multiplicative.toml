@@ -1,0 +1,7 @@
+label = "EPKF on the multiplicative-noise pairwise model (paper §4.2)"
+
+[filter]
+name = "epkf"
+
+[model]
+name = "model_x1_y1_multiplicative"

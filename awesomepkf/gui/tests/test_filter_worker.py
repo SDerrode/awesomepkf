@@ -1,0 +1,78 @@
+"""FilterWorker tests — short simulation runs and signal sequencing."""
+
+from __future__ import annotations
+
+
+def test_simulation_run_succeeds(qtbot):
+    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+
+    job = FilterJob(
+        filter_name="pkf",
+        model_name="model_x1_y1_AQ_classic",
+        mode="simulation",
+        n_steps=20,
+        seed=0,
+    )
+    worker = FilterWorker(job)
+
+    captured: list[dict] = []
+    worker.finished.connect(captured.append)
+
+    with qtbot.waitSignal(worker.finished, timeout=15_000):
+        worker.run()
+
+    assert len(captured) == 1
+    payload = captured[0]
+    assert "history" in payload and "metrics" in payload
+    assert len(payload["history"]) >= 1
+    # NEES / MSE should be finite numbers.
+    metrics = payload["metrics"]
+    assert metrics["mse_total"] is not None
+    assert metrics["mse_total"] >= 0
+
+
+def test_invalid_filter_raises_via_failed_signal(qtbot):
+    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+
+    job = FilterJob(
+        filter_name="not_a_filter",
+        model_name="model_x1_y1_AQ_classic",
+        mode="simulation",
+        n_steps=10,
+        seed=0,
+    )
+    worker = FilterWorker(job)
+
+    failed_payload: list[Exception] = []
+    worker.failed.connect(failed_payload.append)
+
+    with qtbot.waitSignal(worker.failed, timeout=10_000):
+        worker.run()
+
+    assert len(failed_payload) == 1
+    assert isinstance(failed_payload[0], Exception)
+
+
+def test_overrides_propagate_to_param(qtbot):
+    """Numeric overrides must reach ``runner.param`` after construction."""
+    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
+
+    job = FilterJob(
+        filter_name="upkf",
+        model_name="model_x1_y1_pairwise",
+        mode="simulation",
+        n_steps=10,
+        seed=0,
+        sigma_set="wan2000",
+        overrides={"alpha": 0.42},
+    )
+    worker = FilterWorker(job)
+
+    captured: list[dict] = []
+    worker.finished.connect(captured.append)
+    with qtbot.waitSignal(worker.finished, timeout=15_000):
+        worker.run()
+
+    assert len(captured) == 1
+    param = captured[0]["param"]
+    assert getattr(param, "alpha", None) == 0.42

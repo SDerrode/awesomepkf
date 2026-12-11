@@ -26,12 +26,6 @@ docs/
 /awesomepkf/run_paper_section5_sv.py
 /awesomepkf/run_sv_test.py
 
-# GUI work-in-progress (not versioned for now). Two patterns:
-#   /awesomepkf/gui/   ignores the directory contents (canonical location).
-#   /awesomepkf/gui    ignores symlinks to it (worktrees that link to the canonical copy).
-/awesomepkf/gui/
-/awesomepkf/gui
-
 # VSCodium / VSCode
 AwesomePKF.code-workspace
 .vscode/
