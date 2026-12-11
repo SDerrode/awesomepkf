@@ -176,6 +176,10 @@ Results change for the cases below; each fix comes with a test that failed befor
   - `em_identification`, `em_observability` and `lrt_vector` no longer change the caller's working
     directory when imported.
   - CI imports every `experiments/` script, so a library change that breaks one fails the build.
+  - The chemostat series read by `em_realdata.py` is versioned, with a README citing its source
+    (Blasius et al., figshare, doi:10.6084/m9.figshare.10045976).
+  - Removed `schematic_smoothers.py`, which nothing referenced.
+  - `reducibility_results.json` is no longer versioned, like the other results.
 - `model_x1_y1_Gordon_classic` is renamed `model_x1_y1_GordonTI_classic`. Its forcing `8 cos(1.2 k)` is
   frozen at `k = dt`, so it is a time-invariant variant of the Gordon et al. (1993) benchmark, not the
   benchmark itself. The old name still works with a `DeprecationWarning` and is no longer listed.

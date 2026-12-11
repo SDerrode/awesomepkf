@@ -41,7 +41,7 @@ for precision.
 | `classical_vs_couple_multi.py` | Table IV | `python experiments/classical_vs_couple_multi.py` | ~5 min |
 | `em_identification.py` | Fig. 5 | `python experiments/em_identification.py` | **~40 min** (50 seeds × 100 iters, N=2000; the E-step is the library smoother, not a hand-rolled one) |
 | `em_lrt.py` | Fig. 6 | `python experiments/em_lrt.py` | ~6 min (direct-MLE null + power) |
-| `em_realdata.py` | Fig. 7, Table V | `python experiments/em_realdata.py` | < 1 min (needs the chemostat/S&P data under `data/`) |
+| `em_realdata.py` | Fig. 7, Table V | `python experiments/em_realdata.py` | < 1 min (chemostat data versioned; S&P data: run `experiments/paper_tsp/run_paper_section5.py` first, it downloads them with `yfinance`) |
 | `lrt_vector.py` | Remark 3 (vector `chi2_pq`) | `python experiments/lrt_vector.py` | ~35 min (two cases, each record by direct maximisation and by the library's EM; `x2y1` or `x2y2` runs one case) |
 | `backaction_oscillator.py` | Fig. 8 (fitted poles) | `python experiments/backaction_oscillator.py` | ~15 min (40 realizations × 4 MLE fits × 2 systems); `... 8` for a quick look |
 | `backaction_tradeoff.py` | Fig. 9 | `python experiments/backaction_tradeoff.py` | ~10 s (self-contained) |
