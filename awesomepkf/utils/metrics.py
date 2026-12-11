@@ -41,9 +41,15 @@ def _compute_quadratic_form(
         Array of quadratic form values, shape ``(N,)``.
         Entries are ``NaN`` where computation was not possible.
     """
-    N = errors.shape[0]
-    vals = np.full(N, np.nan)
     covs = np.asarray(cov_list, dtype=float)
+    N = covs.shape[0]
+    # One row per step, whatever the input: (N,), (N, dim), (N, dim, 1), or an object
+    # array of per-step vectors (a DataFrame column).
+    errors = np.asarray(errors)
+    if errors.dtype == object:
+        errors = np.stack([np.asarray(e, dtype=float).ravel() for e in errors])
+    errors = errors.astype(float).reshape(N, -1)
+    vals = np.full(N, np.nan)
 
     # Fast path, all steps at once: finite and well-conditioned covariances, where
     # InvertibleMatrix cannot fail (same rule as PKF._check_invertible's fast path).

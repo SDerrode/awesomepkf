@@ -59,3 +59,16 @@ def test_inputs_of_different_lengths_are_rejected() -> None:
         compute_errors(_model(1, 1), x, x, [np.eye(1)] * 6)
     with pytest.raises(ValueError, match="one entry per step"):
         compute_errors(_model(1, 1), x[:1], x, [np.eye(1)] * 5)
+
+
+def test_one_dimensional_errors_are_accepted():
+    """Scalar innovations come as shape (N,): the vectorised NEES/NIS of 2c37a2b crashed on them."""
+    from awesomepkf.utils.metrics import _compute_quadratic_form
+
+    e = np.array([1.0, 2.0, -3.0])
+    P = [np.array([[2.0]])] * 3
+    np.testing.assert_allclose(_compute_quadratic_form(e, P), e**2 / 2.0)
+    # A DataFrame column of (1, 1) vectors arrives as an object array.
+    col = np.empty(3, dtype=object)
+    col[:] = [np.array([[v]]) for v in e]
+    np.testing.assert_allclose(_compute_quadratic_form(col, P), e**2 / 2.0)
