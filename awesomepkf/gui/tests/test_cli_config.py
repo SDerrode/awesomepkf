@@ -81,3 +81,12 @@ name = "model_x1_y1_pairwise"
 
     with pytest.raises(SystemExit):
         run("pkf")
+
+
+def test_headless_runs_the_smoother_when_asked(tmp_path, capsys):
+    from awesomepkf.gui.headless import run_headless
+
+    cfg = tmp_path / "pks.toml"
+    cfg.write_text('[filter]\nname = "pkf"\nsmoother = true\n[model]\nname = "model_x1_y1_AQ_classic"\n')
+    assert run_headless(cfg, n_steps=20, seed=0) == 0
+    assert "=== PKS on model_x1_y1_AQ_classic" in capsys.readouterr().out

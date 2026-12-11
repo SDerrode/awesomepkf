@@ -148,6 +148,7 @@ class SingleRunTab(QWidget):
             return
 
         self._set_running(True)
+        self._run_config = self.current_config()   # what Save Session will write
 
         self._thread = QThread(self)
         self._worker = FilterWorker(job)
@@ -197,6 +198,7 @@ class SingleRunTab(QWidget):
         if payload.get("cancelled"):
             return
         self._last_result = payload
+        self._last_config = self._run_config
         history = payload.get("history") or []
         metrics = payload.get("metrics") or {}
         spec    = payload.get("spec")
@@ -327,8 +329,8 @@ class SingleRunTab(QWidget):
         target = Path(target_str) / suggested
         target.mkdir(parents=True, exist_ok=True)
 
-        cfg = self.current_config()
-        cfg.save(target / "config.toml")
+        # The config of the run on screen, not the widgets edited since.
+        self._last_config.save(target / "config.toml")
 
         # Metrics CSV / LaTeX.
         (target / "metrics.csv").write_text(self.metrics.to_csv_text(), encoding="utf-8")

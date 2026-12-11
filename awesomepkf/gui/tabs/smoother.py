@@ -25,6 +25,8 @@ from prg.classes.sigma_points_set import SigmaPointsSet
 from prg.gui.session import SessionConfig
 from prg.gui.smoother_mapping import (
     FILTER_SUPPORTS_SMOOTHER,
+    JOSEPH_LABEL,
+    JOSEPH_TOOLTIP,
     SMOOTHER_MAP,
     supports_joseph,
 )
@@ -91,12 +93,8 @@ class SmootherTab(QWidget):
         self.spn_particles.setValue(500)
         self.spn_particles.setSingleStep(50)
 
-        self.chk_joseph = QCheckBox("Joseph form (Kalman family only)")
-        self.chk_joseph.setToolTip(
-            "Use the Joseph form for the update step — guarantees a PSD "
-            "covariance even under heavy rounding. Available for "
-            "PKF/EPKF/UPKF/UKF (and their smoothers)."
-        )
+        self.chk_joseph = QCheckBox(JOSEPH_LABEL)
+        self.chk_joseph.setToolTip(JOSEPH_TOOLTIP)
 
         self.lbl_dim = QLabel("dim_x=?, dim_y=?")
         self.lbl_dim.setStyleSheet("color: gray;")
@@ -286,6 +284,7 @@ class SmootherTab(QWidget):
             return
 
         self._set_running(True)
+        self._run_config = self.current_config()   # what Save Session will write
         self.lbl_status.setText(f"Running {job.filter_name.upper()} + smoother…")
 
         self._thread = QThread(self)
@@ -313,6 +312,7 @@ class SmootherTab(QWidget):
             self.lbl_status.setText("Cancelled.")
             return
         self._last_result = payload
+        self._last_config = self._run_config
         history = payload.get("history") or []
         filt_metrics = payload.get("metrics") or {}
         sm_metrics = payload.get("smoother_metrics") or {}
@@ -440,8 +440,8 @@ class SmootherTab(QWidget):
         target = Path(target_str) / suggested
         target.mkdir(parents=True, exist_ok=True)
 
-        cfg = self.current_config()
-        cfg.save(target / "config.toml")
+        # The config of the run on screen, not the widgets edited since.
+        self._last_config.save(target / "config.toml")
 
         (target / "metrics.csv").write_text(self.metrics.to_csv_text(), encoding="utf-8")
         (target / "metrics.tex").write_text(self.metrics.to_latex(), encoding="utf-8")

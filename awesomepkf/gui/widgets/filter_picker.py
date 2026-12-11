@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from prg.base_classes.filter_specs import FILTER_SPECS
 from prg.classes.sigma_points_set import SigmaPointsSet
-from prg.gui.smoother_mapping import FILTER_SUPPORTS_SMOOTHER, supports_joseph
+from prg.gui.smoother_mapping import (
+    FILTER_SUPPORTS_SMOOTHER,
+    JOSEPH_LABEL,
+    JOSEPH_TOOLTIP,
+    supports_joseph,
+)
 from prg.models.linear import ModelFactoryLinear
 from prg.models.nonlinear import ModelFactoryNonLinear
 from PyQt6.QtCore import pyqtSignal
@@ -55,12 +60,8 @@ class FilterPicker(QGroupBox):
             "smoother is run on the same trajectory (RTS for Kalman family, "
             "FFBSm for PPF)."
         )
-        self.chk_joseph = QCheckBox("Joseph form (Kalman family only)")
-        self.chk_joseph.setToolTip(
-            "Use the Joseph form for the update step — guarantees a PSD "
-            "covariance even under heavy rounding. Available for PKF / EPKF "
-            "/ UPKF / UKF (and their smoothers). Ignored for PF / PPF."
-        )
+        self.chk_joseph = QCheckBox(JOSEPH_LABEL)
+        self.chk_joseph.setToolTip(JOSEPH_TOOLTIP)
 
         form = QFormLayout(self)
         form.addRow("Filter:", self.cmb_filter)
@@ -181,10 +182,7 @@ class FilterPicker(QGroupBox):
                 f"Joseph form is not defined for {name.upper()} — this filter has no Kalman update."
             )
         else:
-            self.chk_joseph.setToolTip(
-                "Use the Joseph form for the update step — guarantees a PSD "
-                "covariance even under heavy rounding."
-            )
+            self.chk_joseph.setToolTip(JOSEPH_TOOLTIP)
 
         self.config_changed.emit()
 

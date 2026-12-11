@@ -104,6 +104,18 @@ Results change for the cases below; each fix comes with a test that failed befor
     a placeholder innovation at k=0.
   - An untouched parameter panel no longer sends `R_MIN=0` on `model_x2_y1_classic`. The spinbox's
     6-decimal rounding of `1e-8` was read as a user change. Results change for that model in the GUI.
+  - Sensitivity tab:
+    - The NEES reference line is drawn at `dim_x`, the value a consistent filter reaches. It was at 1.
+    - The failure popup gives how many runs failed per filter. Before, it always said "every run".
+    - An `n_particles` sweep uses distinct integers ≥ 1 and refuses the filters it does not affect.
+      Before, the default range gave 0 particles.
+  - Loading a preset in the Comparison tab drops earlier parameter edits, even on the same model.
+  - The headless runner (`--no-gui`) also runs the smoother and uses `joseph` when the config asks for
+    them. It now reuses the tabs' worker.
+  - "Save Session" writes the configuration of the run on screen, not the widgets edited since.
+  - The Joseph checkbox is now labelled "Joseph form for the smoothed covariance". The filters always
+    use the Joseph update, so the box only changes the smoother's backward covariance. Its tooltip
+    implied it switched the filter's update.
 
 ### Removed
 - `awesomepkf.utils.csv_to_parquet` (a standalone CSV → Parquet converter) and the model method

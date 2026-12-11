@@ -1,9 +1,8 @@
 """Run a TOML config without launching the GUI.
 
-The headless path mirrors what :class:`prg.gui.tabs.single_run.SingleRunTab`
-does internally: build a :class:`FilterRunner` from the loaded
-:class:`SessionConfig`, run it in simulation mode (default N=1000, seed=42),
-print the metrics table, and exit.
+The headless path runs the same :class:`FilterWorker` as the Single Run and
+Smoother tabs, synchronously, in simulation mode (default N=1000, seed=42):
+filter, then smoother when the config asks for it. It prints the metrics and exits.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ def run_headless(
     n_steps: int = DEFAULT_N,
     seed: int = DEFAULT_SEED,
 ) -> int:
-    """Load the TOML config, run the filter, print metrics; return exit code."""
+    """Load the TOML config, run the filter (and its smoother), print metrics; return exit code."""
     try:
         cfg = load_config(config_path)
     except Exception as exc:
@@ -33,57 +32,44 @@ def run_headless(
         return 1
 
     try:
-        metrics, label = _run(cfg, n_steps, seed)
+        payload = _run(cfg, n_steps, seed)
     except Exception as exc:
         print(f"error: filter run failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
-    _print_metrics(label, metrics, cfg, n_steps, seed)
+    _print_metrics(payload["spec"].acronym, payload["metrics"], cfg, n_steps, seed)
+    if payload.get("smoother_used"):
+        from prg.gui.smoother_mapping import SMOOTHER_MAP
+
+        label = SMOOTHER_MAP[cfg.filter_name].smoother_acronym
+        _print_metrics(label, payload["smoother_metrics"], cfg, n_steps, seed)
     return 0
 
 
-def _run(cfg: SessionConfig, n_steps: int, seed: int) -> tuple[dict, str]:
-    """Execute the filter and return ``(metrics, label)``."""
-    from prg.base_classes.filter_runner import FilterRunner, RunOptions
-    from prg.base_classes.filter_specs import FILTER_SPECS
+def _run(cfg: SessionConfig, n_steps: int, seed: int) -> dict:
+    """Run the GUI's own worker synchronously; return its payload or raise its error."""
+    from prg.gui.workers.filter_worker import FilterJob, FilterWorker
 
-    spec = FILTER_SPECS[cfg.filter_name]
-    runner = FilterRunner(
+    job = FilterJob(
         filter_name=cfg.filter_name,
         model_name=cfg.model_name,
         mode="simulation",
-        N=n_steps,
-        sKey=seed,
-        sigmaSet=cfg.sigma_set,
+        n_steps=n_steps,
+        seed=seed,
+        sigma_set=cfg.sigma_set,
         n_particles=cfg.n_particles,
-        options=RunOptions(verbose=0, plot=False, save_history=False),
-        model_kwargs=cfg.overrides,
+        overrides=cfg.overrides,
+        smoother=cfg.smoother,
+        joseph=cfg.joseph,
     )
-
-    runner.run()
-
-    # Build metrics from the recorded history.
-    from prg.utils.metrics import compute_errors
-
-    hist = runner.runner_instance.history._history
-    x_true = [s["xkp1"] for s in hist if s.get("xkp1") is not None]
-    x_hat  = [s["Xkp1_update"] for s in hist if s.get("Xkp1_update") is not None]
-    P_list = [s["PXXkp1_update"] for s in hist if s.get("PXXkp1_update") is not None]
-    if not x_true:
-        return ({"mse_total": None, "mae_total": None,
-                 "nees_mean": None, "nis_mean": None}, spec.acronym)
-
-    import numpy as np
-    # NIS only when every step has an innovation (PF/PPF: placeholder at k=0 only).
-    has_innov = all(s.get("ikp1") is not None and s.get("Skp1") is not None for s in hist)
-    innov = [s["ikp1"].ravel() for s in hist] if has_innov else []
-    S_lst = [s["Skp1"] for s in hist] if has_innov else []
-    metrics = compute_errors(
-        runner.runner_instance, x_true, x_hat, P_list,
-        np.array(innov) if innov else None,
-        S_lst or None,
-    )
-    return metrics, spec.acronym
+    worker = FilterWorker(job)
+    out: list = []
+    worker.finished.connect(out.append)
+    worker.failed.connect(out.append)
+    worker.run()   # same thread: the signals are delivered before run() returns
+    if isinstance(out[0], Exception):
+        raise out[0]
+    return out[0]
 
 
 def _print_metrics(label: str, metrics: dict, cfg: SessionConfig, n: int, seed: int) -> None:

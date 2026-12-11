@@ -67,3 +67,17 @@ def test_bundled_presets_load():
         assert cfg.filter_name
         assert cfg.model_name
         assert cfg.label
+
+
+def test_bundled_presets_run_headless(capsys):
+    """Every preset runs end to end (filter, then smoother when it asks for one)."""
+    from awesomepkf.gui.headless import run_headless
+    from awesomepkf.gui.smoother_mapping import SMOOTHER_MAP
+    from awesomepkf.gui.tabs.demo_gallery import PRESETS_DIR
+
+    for p in sorted(PRESETS_DIR.glob("*.toml")):
+        cfg = load_config(p)
+        assert run_headless(p, n_steps=10, seed=0) == 0, p.name
+        out = capsys.readouterr().out
+        if cfg.smoother:
+            assert f"=== {SMOOTHER_MAP[cfg.filter_name].smoother_acronym} on" in out, p.name

@@ -68,6 +68,7 @@ class SweepWorker(QObject):
         super().__init__(parent)
         self._job = job
         self._cancelled = False
+        self._dim_x: int | None = None   # for the NEES reference line (E[NEES] = dim_x)
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -92,6 +93,8 @@ class SweepWorker(QObject):
         results: dict[str, dict[float, dict[str, float]]] = {f: {} for f in job.filters}
         # First exception encountered per filter (for surfacing to the UI).
         errors: dict[str, str] = {}
+        n_failed: dict[str, int] = dict.fromkeys(job.filters, 0)
+        runs_per_filter = len(job.sweep_values) * job.n_seeds
 
         for value in job.sweep_values:
             # Model-level overrides exclude the runner-level params
@@ -105,7 +108,8 @@ class SweepWorker(QObject):
                 mses_sm, neeses_sm = [], []
                 for seed in range(job.n_seeds):
                     if self._cancelled:
-                        return {"results": results, "errors": errors, "cancelled": True}
+                        return {"results": results, "errors": self._summary(errors, n_failed, runs_per_filter),
+                                "cancelled": True, "dim_x": self._dim_x}
                     done += 1
                     self.progress.emit(
                         done, total,
@@ -117,6 +121,7 @@ class SweepWorker(QObject):
                         m = {"mse_total": np.nan, "nees_mean": np.nan,
                              "mse_smooth": np.nan, "nees_smooth": np.nan}
                         errors.setdefault(filt, _format_exception_chain(exc))
+                        n_failed[filt] += 1
                     mses.append(m.get("mse_total", np.nan))
                     neeses.append(m.get("nees_mean", np.nan))
                     mses_sm.append(m.get("mse_smooth", np.nan))
@@ -135,7 +140,13 @@ class SweepWorker(QObject):
                         "nees_smooth_mean": float(np.nanmean(neeses_sm)),
                         "nees_smooth_std":  float(np.nanstd(neeses_sm)),
                     }
-        return {"results": results, "errors": errors, "cancelled": False, "job": job}
+        return {"results": results, "errors": self._summary(errors, n_failed, runs_per_filter),
+                "cancelled": False, "job": job, "dim_x": self._dim_x}
+
+    @staticmethod
+    def _summary(errors: dict[str, str], n_failed: dict[str, int], total: int) -> dict[str, str]:
+        """``{filter: "k of n runs failed. First: <error>"}`` for filters with failures."""
+        return {f: f"{n_failed[f]} of {total} runs failed. First: {msg}" for f, msg in errors.items()}
 
     def _one_run(
         self, filter_name: str, value: float, seed: int, overrides: dict[str, float],
@@ -161,6 +172,7 @@ class SweepWorker(QObject):
         )
 
         runner.run()
+        self._dim_x = runner.param.dim_x
         hist = runner.runner_instance.history._history
         x_true = [s["xkp1"] for s in hist if s.get("xkp1") is not None]
         x_hat  = [s["Xkp1_update"] for s in hist if s.get("Xkp1_update") is not None]

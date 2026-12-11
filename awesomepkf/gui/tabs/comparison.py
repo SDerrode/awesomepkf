@@ -12,7 +12,12 @@ from typing import Any
 import numpy as np
 from prg.base_classes.filter_specs import FILTER_SPECS
 from prg.classes.sigma_points_set import SigmaPointsSet
-from prg.gui.smoother_mapping import FILTER_SUPPORTS_SMOOTHER, SMOOTHER_MAP
+from prg.gui.smoother_mapping import (
+    FILTER_SUPPORTS_SMOOTHER,
+    JOSEPH_LABEL,
+    JOSEPH_TOOLTIP,
+    SMOOTHER_MAP,
+)
 from prg.gui.widgets.data_source_panel import DataSourcePanel
 from prg.gui.widgets.metrics_table import MetricsTable
 from prg.gui.widgets.mpl_canvas import MplCanvas
@@ -79,11 +84,8 @@ class ComparisonTab(QWidget):
             "its forward and backward passes. Filters without a smoother (PF) "
             "are unaffected — only their forward output appears in the table."
         )
-        self.chk_joseph = QCheckBox("Joseph form (Kalman family only)")
-        self.chk_joseph.setToolTip(
-            "Applied to the four Kalman variants (PKF / EPKF / UPKF / UKF) "
-            "and their smoothers. PF / PPF ignore this flag."
-        )
+        self.chk_joseph = QCheckBox(JOSEPH_LABEL)
+        self.chk_joseph.setToolTip(JOSEPH_TOOLTIP)
 
         cfg_box = QGroupBox("Shared configuration")
         cfg_form = QFormLayout(cfg_box)
@@ -225,10 +227,10 @@ class ComparisonTab(QWidget):
             self.cmb_sigma.setCurrentText(cfg.sigma_set)
         if cfg.n_particles:
             self.spn_particles.setValue(int(cfg.n_particles))
-        # _on_model_changed (triggered by setCurrentText above) reloads the
-        # param panel with the new model's defaults; apply overrides on top.
-        if cfg.overrides:
-            self.param_panel.apply_overrides(cfg.overrides)
+        # setCurrentText fires no signal when the model is unchanged: reload
+        # the panel here so edits from before the preset do not survive it.
+        self.param_panel.load_model(cfg.model_name)
+        self.param_panel.apply_overrides(cfg.overrides)
         self.chk_smoother.setChecked(bool(cfg.smoother))
         self.chk_joseph.setChecked(bool(cfg.joseph))
 

@@ -76,6 +76,16 @@ def smoother_class_for(filter_name: str) -> type | None:
     return spec.smoother_class if spec is not None else None
 
 
+#: The filters (PKF / EPKF / UPKF / UKF) always update their covariance in Joseph form.
+#: This option only selects the Joseph form of the smoothed (backward) covariance.
+JOSEPH_LABEL = "Joseph form for the smoothed covariance"
+JOSEPH_TOOLTIP = (
+    "The filters (PKF / EPKF / UPKF / UKF) always use the Joseph form for their update. "
+    "This box applies it to the smoother's backward covariance as well (PKS / EPKS / UPKS / UKS): "
+    "it keeps that covariance PSD under heavy rounding. PPS has no Joseph form."
+)
+
+
 def supports_joseph(filter_name: str) -> bool:
     """True iff the smoother for ``filter_name`` accepts a ``joseph`` flag."""
     spec = SMOOTHER_MAP.get(filter_name)

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from prg.base_classes.filter_specs import FILTER_SPECS
 from prg.classes.sigma_points_set import SigmaPointsSet
+from prg.gui.smoother_mapping import JOSEPH_LABEL, JOSEPH_TOOLTIP
 from prg.gui.widgets.mpl_canvas import MplCanvas
 from prg.gui.workers.sweep_worker import SweepJob, SweepWorker
 from prg.models.linear import ModelFactoryLinear
@@ -185,7 +186,8 @@ class SensitivityTab(QWidget):
             "smoother curves appear dashed on the MSE / NEES plots. PF has "
             "no smoother in this release, so its curve stays solid."
         )
-        self.chk_joseph = QCheckBox("Joseph form (Kalman family only)")
+        self.chk_joseph = QCheckBox(JOSEPH_LABEL)
+        self.chk_joseph.setToolTip(JOSEPH_TOOLTIP)
 
         cfg_box = QGroupBox("Sweep configuration")
         cfg_form = QFormLayout(cfg_box)
@@ -309,6 +311,11 @@ class SensitivityTab(QWidget):
             arr = np.logspace(np.log10(a), np.log10(b), n)
         else:
             arr = np.linspace(a, b, n)
+        if self.cmb_param.currentText() == "n_particles":
+            # Particle counts are integers >= 1: round, then drop repeats.
+            arr = np.unique(np.rint(arr).astype(int))
+            if arr[0] < 1:
+                raise ValueError("n_particles values must be >= 1: raise Start.")
         return tuple(float(v) for v in arr)
 
     def _selected_filters(self) -> tuple[str, ...]:
@@ -344,6 +351,13 @@ class SensitivityTab(QWidget):
                 raise ValueError(
                     "Type or pick a parameter name in the 'Parameter to sweep' field."
                 )
+            if self.cmb_param.currentText() == "n_particles":
+                # Other filters ignore n_particles: every point would be the same run.
+                others = [f for f in filters if "n_particles" not in FILTER_SPECS[f].requires]
+                if others:
+                    raise ValueError(
+                        f"n_particles only affects PF / PPF: untick {', '.join(others)}."
+                    )
             values  = self._make_values()
         except Exception as exc:
             QMessageBox.warning(self, "Invalid configuration", str(exc))
@@ -403,7 +417,7 @@ class SensitivityTab(QWidget):
             QMessageBox.warning(
                 self,
                 "Some runs failed",
-                "Every run for these filters errored — their curves will be NaN:\n\n"
+                "Each point averages the runs that succeeded (NaN where all failed):\n\n"
                 + "\n".join(lines),
             )
 
@@ -435,7 +449,8 @@ class SensitivityTab(QWidget):
 
         for canvas, key, ylabel, ideal in [
             (self.canvas_mse,  "mse",  "MSE",       None),
-            (self.canvas_nees, "nees", "NEES mean", 1.0),
+            # A consistent filter has E[NEES] = dim_x.
+            (self.canvas_nees, "nees", "NEES mean", payload.get("dim_x")),
         ]:
             canvas.clear()
             ax = canvas.add_subplot(1, 1, 1)
