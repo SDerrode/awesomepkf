@@ -97,6 +97,31 @@ Results change for the cases below; each fix comes with a test that failed befor
   `model_x1_y1_AQ_classic` (`B ≠ I`) the dynamics EM found spurious couple blocks (`A_xy ≈ -0.18`,
   `A_yy ≈ -0.14` instead of 0). Both now use `B mQ Bᵀ`; models with `B = I` (the `*_AQ_pairwise`
   ones) are unchanged.
+- **Augmented models scored their exact `y` part** (`utils.metrics.compute_errors`):
+  - **The bug:** given the full augmented state `[x; y]`, MSE and MAE averaged in the `y` components,
+    whose error is 0 by construction. MSE came out about `dim_x/(dim_x+dim_y)` too low (half on the
+    x1_y1 models), so in the GUI and CLI an augmented UKF looked twice as good as the pairwise filters.
+  - **Now:** MSE, MAE and NEES score `x` only. `list_mses_X_and_Y` / `list_maes_X_and_Y` are still
+    reported. Callers that already pass `x` alone are unchanged.
+- **NEES hid a collapsed covariance** (`compute_errors`):
+  - **The bug:** a step whose covariance cannot be inverted (P = 0 after a PPF particle collapse) went
+    through a pseudo-inverse and added 0 to NEES. A collapsed filter therefore looked conservative.
+  - **Now:** that step gives `inf`. Steps with a non-finite covariance are still left out, but are counted
+    in the new keys `nees_steps_dropped` and `nis_steps_dropped`.
+- **Valid ill-conditioned matrices stopped the filter** (`InvertibleMatrix`):
+  - **The bug:** the inversion residual `‖I − M M⁻¹‖` grows like cond·eps even for a stable inverse, so
+    non-diagonal S, Σ or R matrices failed near cond 1e12. That is well below the 1/eps limit set above.
+  - **Now:** the residual is relative (divided by `‖M‖‖M⁻¹‖`). Results change only for runs that used to
+    stop with `InvertibilityError`.
+- **Underflow was a fatal error** in nonlinear models: `exp(-800)` rounds to 0 harmlessly, but it raised
+  `NumericalError`, and one extreme particle stopped the run (37 of 100 Lotka-Volterra runs). Underflow
+  is now ignored; overflow, division by zero and invalid operations still raise.
+- **Some parameter overrides did nothing** (`create(name, **overrides)`, GUI, TOML `[model.overrides]`):
+  - **The bug:** a constant read by `symbolic_model` was compiled into `g`/`f`/`h` at construction, so a
+    later override was set but had no effect. This hit `a`/`b`/`c`/`d` of `model_x1_y1_multiplicative`,
+    `a`/`c`/`d` of `model_x1_y1_pairwise_param` and `KAPPA` of `model_x2_y1_classic`, and sensitivity
+    sweeps over them were flat.
+  - **Now:** the expressions are recompiled after an override. Results change for those overrides.
 - **GUI**:
   - Cancel now frees the tab. Before, the Run button stayed grey until restart.
   - Closing the window during a run waits for it to stop. Before, the process aborted (SIGABRT).

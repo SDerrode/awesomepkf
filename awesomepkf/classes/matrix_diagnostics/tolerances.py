@@ -53,7 +53,8 @@ class InvertibleTolerances:
     #            float = minimum absolute threshold (floor only)
     rank_tol: float = None  # ← was 1e-10, too restrictive
 
-    # Residual after inversion: ||I - M @ M_inv||_F
+    # Relative residual after inversion: ||I - M @ M_inv||_F / (||M||_F ||M_inv||_F),
+    # about n * eps for a stable inverse whatever the condition number.
     residual_warn: float = 1e-8
     residual_fail: float = 1e-5
 

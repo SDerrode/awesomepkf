@@ -173,3 +173,28 @@ def test_batch_evaluation_matches_one_by_one(name):
             fn = getattr(model, ev)
             np.testing.assert_allclose(fn(x), np.stack([fn(x[i]) for i in range(7)]),
                                        rtol=1e-12, atol=1e-14)
+
+
+@pytest.mark.parametrize("name, key", [
+    ("model_x1_y1_pairwise_param", "a"),
+    ("model_x1_y1_multiplicative", "a"),
+    ("model_x2_y1_classic", "KAPPA"),
+])
+def test_override_of_a_symbolic_constant_changes_the_model(name, key):
+    """These constants are baked into g at construction; an override used to do nothing."""
+    from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
+    base = ModelFactoryNonLinear.create(name)
+    m = ModelFactoryNonLinear.create(name, **{key: getattr(base, key) * 1.1 + 0.05})
+    z = np.full((base.dim_xy, 1), 0.5)
+    noise = np.zeros((base.dim_xy, 1))
+    assert not np.allclose(base.g(z, noise, 1.0), m.g(z, noise, 1.0))
+
+
+def test_underflow_is_not_a_numerical_error():
+    """exp(-800) rounds to 0: one extreme particle used to stop the run."""
+    from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
+    m = ModelFactoryNonLinear.create("model_x1_y1_LotkaVolterra_pairwise")
+    out = m.g(np.array([[2.0], [22.0]]), np.array([[-800.0], [0.0]]), 1.0)
+    assert np.all(np.isfinite(out))

@@ -195,14 +195,17 @@ class InvertibleMatrix(_BaseMatrixDiagnostic):
         )
 
     def _check_residual(self) -> CheckResult:
-        name = "Inversion residual ||I - M @ M⁻¹||_F"
+        # Relative residual: the absolute ||I - M M⁻¹|| grows like cond * eps even for
+        # a backward-stable inverse, so it failed near cond 1e12, well before cond_fail.
+        name = "Relative inversion residual ||I - M @ M⁻¹||_F / (||M||_F ||M⁻¹||_F)"
         tol = self.tol
 
         try:
             if self._inverse_cache is None:
                 self._inverse_cache = np.linalg.inv(self._M)
             M_inv = self._inverse_cache
-            residual = float(np.linalg.norm(np.eye(self._n) - self._M @ M_inv, "fro"))
+            scale = float(np.linalg.norm(self._M, "fro") * np.linalg.norm(M_inv, "fro"))
+            residual = float(np.linalg.norm(np.eye(self._n) - self._M @ M_inv, "fro")) / scale
         except np.linalg.LinAlgError:
             self._inverse_cache = None
             return self._fail(

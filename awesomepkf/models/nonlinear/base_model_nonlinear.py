@@ -200,7 +200,9 @@ class BaseModelNonLinear:
             On ``FloatingPointError``, ``ValueError`` or ``IndexError``.
         """
         try:
-            with np.errstate(all="raise"):
+            # Underflow is harmless (the value rounds to 0): only overflow,
+            # division by zero and invalid operations are numerical errors.
+            with np.errstate(all="raise", under="ignore"):
                 if x.ndim == 2:
                     return np.array(
                         lambda_fn(*build_args(None)), dtype=float

@@ -114,3 +114,13 @@ def test_invertible_matrix_inverts_cond_1e13() -> None:
         inv = InvertibleMatrix(M).inverse()
     np.testing.assert_allclose(inv @ M, np.eye(2), atol=1e-12)
     assert InvertibleMatrix(np.diag([1.0, 1e-17])).check().overall_status == Status.FAIL
+
+
+def test_rotated_ill_conditioned_spd_is_not_rejected() -> None:
+    """A non-diagonal SPD matrix at cond 1e13 inverts stably; the absolute residual
+    (~cond * eps) used to FAIL it near cond 1e12, a diagonal one hid that."""
+    rng = np.random.default_rng(0)
+    Q, _ = np.linalg.qr(rng.standard_normal((4, 4)))
+    M = Q @ np.diag(np.logspace(0, -13, 4)) @ Q.T
+    M = (M + M.T) / 2
+    assert InvertibleMatrix(M).check().overall_status != Status.FAIL

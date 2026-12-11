@@ -562,7 +562,7 @@ class PKF:
             If the matrix is not invertible (FAIL status).
         """
         # Fast path: below condition_warn no check of the full report can FAIL
-        # (Hadamard ratio >= 1/cond > det_fail, residual ~ n cond eps << residual_fail,
+        # (Hadamard ratio >= 1/cond > det_fail, relative residual ~ n eps << residual_fail,
         # full numerical rank), so the verdict is the same at a fraction of the cost.
         if mat.ndim == 2 and mat.shape[0] == mat.shape[1]:
             sv = np.linalg.svd(mat, compute_uv=False)

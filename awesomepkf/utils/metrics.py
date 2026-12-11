@@ -23,9 +23,9 @@ def _compute_quadratic_form(
     """
     Compute ``e_k^T @ Cov_k^{-1} @ e_k`` for each time step ``k``.
 
-    Uses ``np.linalg.pinv`` (pseudo-inverse via SVD), which handles
-    singular and near-singular matrices without raising exceptions.
-    Steps with non-finite covariance entries yield ``NaN``.
+    Steps whose covariance cannot be inverted yield ``inf`` (a filter claiming
+    zero uncertainty is infinitely over-confident). Steps with non-finite
+    covariance entries yield ``NaN``; the caller counts them as dropped.
 
     Parameters
     ----------
@@ -53,8 +53,11 @@ def _compute_quadratic_form(
         try:
             Pk_inv = InvertibleMatrix(Pk).inverse()
         except RuntimeError:
-            # Pk near-singular (particle collapse) — Moore-Penrose pseudo-inverse
-            Pk_inv = np.linalg.pinv(Pk)
+            # A covariance that cannot be inverted (e.g. P = 0 after particle
+            # collapse) claims zero uncertainty: the form is infinite, not the
+            # small value a pseudo-inverse would give.
+            vals[k] = np.inf
+            continue
 
         vals[k] = float((ek.T @ Pk_inv @ ek).squeeze())
 
@@ -72,9 +75,10 @@ def compute_errors(
     """
     Compute error metrics between two state sequences.
 
-    Computes global MSE, MAE, RMSE, and mean NEES. If innovation sequences
-    are provided, the mean NIS is also computed. For augmented models, MSE
-    and MAE are additionally reported separately for the X and Y components.
+    Computes global MSE, MAE and mean NEES. If innovation sequences are
+    provided, the mean NIS is also computed. For an augmented model given its
+    full state ``[x; y]``, MSE / MAE / NEES score ``x`` only (the ``y`` part has
+    zero error by construction), and MSE / MAE are also reported per component.
 
     Parameters
     ----------
@@ -99,64 +103,48 @@ def compute_errors(
 
         - ``mse_total``          : float — global mean squared error
         - ``mae_total``          : float — global mean absolute error
-        - ``nees_mean``          : float — mean normalised estimation error squared
+        - ``nees_mean``          : float — mean NEES; ``inf`` if a covariance is singular
+        - ``nees_steps_dropped`` : int — steps left out of the mean (non-finite covariance)
         - ``nis_mean``           : float or ``"na"`` — mean normalised innovation squared
+        - ``nis_steps_dropped``  : int — same as above, for NIS (only when NIS is computed)
         - ``list_mses_X_and_Y``  : list[float] — per-component MSE (augmented models only)
         - ``list_maes_X_and_Y``  : list[float] — per-component MAE (augmented models only)
     """
-    # Stack into (N, dim) arrays
-    x_true = np.hstack(x_true).T
-    x_hat = np.hstack(x_hat).T
+    N = len(x_true)
+    errors = (np.hstack(x_true).T - np.hstack(x_hat).T).reshape(N, -1)
+    tab_Pk = np.stack(P_list, axis=0)
 
-    errors = x_true - x_hat
+    # Augmented models carry y in the state; its error is 0 by construction and
+    # its covariance block is singular. Score the true state x only.
+    augmented_full = bool(model.param.augmented) and errors.shape[1] == model.dim_x
+    if augmented_full:
+        n_x = model.dim_x - model.dim_y
+        report_y = errors[:, n_x:]
+        errors, tab_Pk = errors[:, :n_x], tab_Pk[:, :n_x, :n_x]
 
-    # FIX: errors_flat = errors.flatten() (the original used np.concatenate on a 2D array
-    #        after hstack().T, which flattened row by row in an inconsistent way)
-    errors_flat = errors.flatten()
-    mse_total = float(np.mean(errors_flat**2))
-    mae_total = float(np.mean(np.abs(errors_flat)))
-    # rmse = float(np.sqrt(mse_total))
-
-    report = {
-        "mse_total": mse_total,
-        "mae_total": mae_total,
-        "nees_mean": "na",
-        "nis_mean": "na",
+    report: dict[str, Any] = {
+        "mse_total": float(np.mean(errors**2)),
+        "mae_total": float(np.mean(np.abs(errors))),
     }
 
-    # FIX: errors already computed above — duplicate line removed
-
-    # if not model.param.augmented:
-    # Mean NEES
-    tab_Pk = np.stack(P_list, axis=0)
     nees_all = _compute_quadratic_form(errors, tab_Pk)
-    nees_mean = float(np.nanmean(nees_all))
-    report["nees_mean"] = nees_mean
+    report["nees_mean"] = float(np.nanmean(nees_all))
+    report["nees_steps_dropped"] = int(np.isnan(nees_all).sum())
 
     # Mean NIS (optional)
-    # FIX: S_list validated explicitly — TypeError crash if None when i_list is provided
     if i_list is not None:
         if S_list is None:
             raise ValueError("S_list must be provided when i_list is not None.")
-        tab_Sk = np.stack(S_list, axis=0)
-        nis_all = _compute_quadratic_form(i_list, tab_Sk)
-        nis_mean = float(np.nanmean(nis_all))
+        nis_all = _compute_quadratic_form(np.asarray(i_list), np.stack(S_list, axis=0))
+        report["nis_mean"] = float(np.nanmean(nis_all))
+        report["nis_steps_dropped"] = int(np.isnan(nis_all).sum())
     else:
-        nis_mean = "na"
-    report["nis_mean"] = nis_mean
+        report["nis_mean"] = "na"
 
-    # Per-component MSE and MAE for augmented models
-    if model.param.augmented:
-        dim_x = model.dim_x
-        dim_y = model.dim_y
-        report["list_mses_X_and_Y"] = [
-            float(np.mean(errors[:, : dim_x - dim_y] ** 2)),
-            float(np.mean(errors[:, dim_x - dim_y :] ** 2)),
-        ]
-        report["list_maes_X_and_Y"] = [
-            float(np.mean(np.abs(errors[:, : dim_x - dim_y]))),
-            float(np.mean(np.abs(errors[:, dim_x - dim_y :]))),
-        ]
+    # Per-component MSE and MAE, when the full augmented state was given.
+    if augmented_full:
+        report["list_mses_X_and_Y"] = [report["mse_total"], float(np.mean(report_y**2))]
+        report["list_maes_X_and_Y"] = [report["mae_total"], float(np.mean(np.abs(report_y)))]
 
     return report
 
