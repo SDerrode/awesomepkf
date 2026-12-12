@@ -11,18 +11,18 @@ Archived on Zenodo, with two kinds of DOI:
 
 - **concept DOI**, always resolving to the latest version:
   [10.5281/zenodo.23081320](https://doi.org/10.5281/zenodo.23081320);
-- **version DOI** of 2.18.1:
-  [10.5281/zenodo.24823263](https://doi.org/10.5281/zenodo.24823263) — cite the version you
+- **version DOI** of 2.19.0:
+  [10.5281/zenodo.25112772](https://doi.org/10.5281/zenodo.25112772) — cite the version you
   actually used.
 
 ```bibtex
 @software{derrode_awesomepkf,
   author    = {Derrode, Stéphane},
   title     = {awesomepkf: pairwise Kalman filters and smoothers},
-  version   = {2.18.1},
+  version   = {2.19.0},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.24823263},
+  doi       = {10.5281/zenodo.25112772},
   url       = {https://github.com/SDerrode/awesomepkf}
 }
 ```
