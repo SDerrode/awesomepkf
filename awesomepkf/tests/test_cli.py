@@ -248,3 +248,18 @@ def test_gui_without_pyqt6_says_which_extra_to_install(monkeypatch, capsys):
         monkeypatch.delitem(sys.modules, mod)
     assert main([]) == 1
     assert 'pip install "awesomepkf[gui]"' in capsys.readouterr().err
+
+
+def test_simulate_with_an_unknown_model_prints_one_line(monkeypatch, capsys):
+    import sys
+
+    import pytest
+
+    from awesomepkf import run_simulator
+
+    monkeypatch.setattr(sys, "argv", ["awesomepkf-simulate", "--linear-model-name", "no_such_model", "--N", "5"])
+    with pytest.raises(SystemExit) as exc:
+        run_simulator.main()
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "no_such_model" in err and "Traceback" not in err

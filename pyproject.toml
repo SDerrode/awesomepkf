@@ -163,12 +163,14 @@ ignore = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["awesomepkf", "prg"]   # prg: deprecated alias of awesomepkf (removed in 3.0)
+# Explicit, so that a wheel built straight from the repository (pip wheel .) also leaves them out.
+exclude = ["awesomepkf/tests/", "awesomepkf/gui/tests/", "awesomepkf/testsDev/"]
 
 [tool.hatch.build.targets.sdist]
 include = [
     "awesomepkf/",
     "prg/",
-    "README.md",
+    "/README.md",   # anchored: experiments/README.md is not shipped
     "LICENSE",
     "pyproject.toml",
 ]
@@ -176,5 +178,7 @@ exclude = [
     "data/",
     "notebooks/",
     "awesomepkf/tests/",
+    "awesomepkf/gui/tests/",
+    "awesomepkf/testsDev/",
     ".claude/",
 ]

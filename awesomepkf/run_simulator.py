@@ -73,7 +73,7 @@ def parse_arguments():
 # =============================================================
 
 
-def main() -> None:
+def run() -> None:
     args = parse_arguments()
 
     if args.linear_model_name and args.nonlinear_model_name:
@@ -107,6 +107,13 @@ def main() -> None:
         )
 
     simulator.run()
+
+
+def main() -> None:
+    """Entry point: known errors print one line on stderr instead of a traceback."""
+    from awesomepkf.run_filter import _handle_errors
+
+    _handle_errors(run)
 
 
 if __name__ == "__main__":

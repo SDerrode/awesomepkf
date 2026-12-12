@@ -162,7 +162,8 @@ def _handle_errors(func, *args, **kwargs):
     except Exception as e:
         for exc_type, label, code in _ERROR_TABLE:
             if isinstance(e, exc_type):
-                print(f"[{label}] {e}", file=sys.stderr)
+                cause = f" ({e.__cause__})" if e.__cause__ is not None else ""
+                print(f"[{label}] {e}{cause}", file=sys.stderr)
                 sys.exit(code)
         raise
 

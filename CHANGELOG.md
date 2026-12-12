@@ -174,6 +174,11 @@ Results change for the cases below; each fix comes with a test that failed befor
   - The `NNModel` install hint quotes `"awesomepkf[nn]"`, which zsh needs.
   - The CI build job runs `twine check` and smoke-tests the installed wheel.
   - A test keeps `__version__` equal to the package version.
+  - The package ships a `py.typed` marker, so type checkers read its annotations.
+  - Neither the wheel nor the sdist ships the tests anymore (also for `pip wheel .`), and the sdist
+    no longer includes `experiments/README.md`.
+  - `awesomepkf-simulate` prints known errors on one line, with their cause (e.g. the list of model
+    names), instead of a traceback, like the filter commands. The filter commands also add the cause.
   - `apidoc/installation.md`: the GUI is shipped. `rich` and `chardet` are extras, now listed
     (`pretty`, `encodings`).
 - CI runs the GUI tests (PyQt6, offscreen). The PyPI publish workflow now checks that the tag matches
