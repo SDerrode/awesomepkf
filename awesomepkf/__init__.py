@@ -29,7 +29,7 @@ Example
 >>> results = pkf.process_N_data(N=100)
 """
 
-__version__ = "2.18.1"
+__version__ = "2.19.0"
 
 # Public names are imported on first access (PEP 562): ``import awesomepkf`` stays fast, and only the parts
 # actually used load their dependencies (sympy for the nonlinear models, matplotlib for plots...).

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-12
+
+Results change for some models and metrics: see **Fixed** (Lotka-Volterra models, scoring of augmented
+models, NEES of a collapsed covariance, particle filters at the first step and with correlated noises,
+UKF with non-additive noise, LERNER2002 sigma points, `pmm_to_linear_params`, partial EMs). New command
+`awesomepkf-gui`; minimum versions `numpy>=1.25` and `sympy>=1.14`.
+
 ### Added
 - `ParamLinear.from_model(model, verbose=0)` and `ParamNonLinear.from_model(model, verbose=0)` build the
   parameter object straight from a model instance, replacing the `get_params()` / `pop("dim_x")` /
