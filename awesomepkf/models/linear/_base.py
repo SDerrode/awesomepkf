@@ -39,12 +39,12 @@ class BaseModelLinear(DynamicsMixin, SymbolicMixin, PlottingMixin):
 
         # ── Unscented-Transform parameters (consumed by UKF / UPKF) ──────
         # Defaults below are deliberately NON-standard: alpha=0.25 widens the
-        # sigma-point spread compared to Wan & Merwe's alpha=1e-3, and produces
-        # all-positive Wm / Wc for the dimensions of interest in this project
-        # (small dim_x, dim_y). The classical Wan & Merwe choice yields a
-        # negative central weight Wm[0] for n>2, which combined with the
-        # pairwise (UPKF) augmentation can pull predicted covariances
-        # toward indefiniteness.
+        # sigma-point spread compared to Wan & Merwe's alpha=1e-3. With kappa=0
+        # the central weight is Wm[0] = 1 - 1/alpha**2 whatever the dimension:
+        # -15 for alpha=0.25, about -1e6 for alpha=1e-3. Both are negative;
+        # alpha=0.25 only makes the weight far less extreme, which matters with
+        # the pairwise (UPKF) augmentation, where a large negative Wm[0] can pull
+        # predicted covariances toward indefiniteness.
         #
         # Tuning notes:
         #   - alpha controls the spread (small ⇒ tight cluster around mean,
@@ -58,9 +58,9 @@ class BaseModelLinear(DynamicsMixin, SymbolicMixin, PlottingMixin):
         self.kappa = 0.0
         # Alternative presets:
         #   Wan & Merwe (classic):   alpha=1e-3, beta=2.0, kappa=0.0
-        #     → lambda_ ≈ -dim_x + ε, Wm[0] ≈ 1 − dim_x/(dim_x+ε), often < 0
+        #     → lambda_ ≈ -dim_x, Wm[0] = 1 − 1/alpha**2 ≈ -1e6
         #   Cubature (symmetric):    alpha=1.0,  beta=0.0, kappa=0.0
-        #     → lambda_ = 0, Wm = Wc = 1/(2 dim_x), all positive
+        #     → lambda_ = 0, Wm[0] = Wc[0] = 0, other weights 1/(2 dim_x)
 
         self.lambda_ = self.alpha**2 * (self.dim_x + self.kappa) - self.dim_x
 

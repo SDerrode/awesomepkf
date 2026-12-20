@@ -39,10 +39,12 @@ class BaseModelNonLinear:
         self.dim_xy = dim_x + dim_y
 
         # ── Unscented-Transform parameters (consumed by UKF / UPKF) ─────────
-        # alpha=0.25 deviates from Wan & Merwe's classical 1e-3 to keep the
-        # central weight Wm[0] non-negative for the dimensions used here, which
-        # is important for the pairwise (UPKF) augmentation. See
-        # ``awesomepkf/models/linear/_base.py`` for the full rationale and tuning notes.
+        # alpha=0.25 deviates from Wan & Merwe's classical 1e-3. With kappa=0 the
+        # central weight is Wm[0] = 1 - 1/alpha**2 whatever the dimension: -15
+        # here (Wc[0] = Wm[0] + 1 - alpha**2 + beta ≈ -12.06 with beta=2), against
+        # about -1e6 for alpha=1e-3. Only the i > 0 weights, 1/(2 alpha**2 n), are
+        # positive; alpha=0.25 only makes the central one far less extreme.
+        # See ``awesomepkf/models/linear/_base.py`` for the tuning notes.
         self.alpha = 0.25
         self.beta = 2.0
         self.kappa = 0.0
