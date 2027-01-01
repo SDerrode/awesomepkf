@@ -16,6 +16,8 @@ The result panel shows:
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +54,7 @@ from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
 from awesomepkf.gui.widgets.metrics_table import MetricsTable
 from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
 from awesomepkf.gui.widgets.param_panel import ParamPanel
-from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker, failure_text
 from awesomepkf.models.linear import ModelFactoryLinear
 from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 
@@ -278,6 +280,12 @@ class SmootherTab(QWidget):
             QMessageBox.warning(self, "Invalid configuration", str(exc))
             return
 
+        # The results on screen must belong to this run, also if it fails or is cancelled.
+        self._last_result = None
+        self.metrics.set_results({})
+        self.canvas_state.clear()
+        self.canvas_cov.clear()
+
         self._set_running(True)
         self._run_config = self.current_config()   # what Save Session will write
         self.lbl_status.setText(f"Running {job.filter_name.upper()} + smoother…")
@@ -314,22 +322,24 @@ class SmootherTab(QWidget):
         spec = payload.get("spec")
 
         flt_label = spec.acronym if spec is not None else "Filter"
-        sm_label = _smoother_acronym(self.filter_name())
+        sm_label = _smoother_acronym(payload["job"].filter_name)   # the box may have moved since
+        warnings = {flt_label: payload["warnings"]}
 
         if not payload.get("smoother_used"):
-            self.lbl_status.setText(
-                f"⚠ {flt_label}: no smoother was run (filter has none registered)."
-            )
-            self.metrics.set_results({flt_label: filt_metrics})
+            self.lbl_status.setText(f"⚠ {sm_label} failed: only {flt_label} is shown.")
+            self.metrics.set_results({flt_label: filt_metrics}, warnings)
             self._draw(history, smoother_used=False)
+            QMessageBox.warning(self, "Smoother failed",
+                                f"The filter's result is shown.\n\n{payload['smoother_error']}")
             return
 
         self.lbl_status.setText(f"Done — {flt_label} → {sm_label}")
-        self.metrics.set_results({flt_label: filt_metrics, sm_label: sm_metrics})
+        self.metrics.set_results({flt_label: filt_metrics, sm_label: sm_metrics}, warnings)
         self._draw(history, smoother_used=True)
 
     def _on_failed(self, exc: Exception) -> None:
-        QMessageBox.critical(self, "Smoother run failed", f"{type(exc).__name__}: {exc}")
+        self.lbl_status.setText("Failed.")
+        QMessageBox.critical(self, "Filter failed", failure_text(exc))
 
     def _cleanup(self) -> None:
         if self._thread is not None:
@@ -390,7 +400,7 @@ class SmootherTab(QWidget):
                     )
         ax.set_xlabel("Time step")
         ax.set_title("State estimate — filter vs smoother")
-        ax.legend(fontsize=8)
+        self.canvas_state.legend(ax, len(history))
         self.canvas_state.draw()
 
         # ── Covariance trace plot ────────────────────────────────────
@@ -409,7 +419,7 @@ class SmootherTab(QWidget):
         ax.set_xlabel("Time step")
         ax.set_ylabel("trace(P)")
         ax.set_title("Posterior covariance — smaller = sharper estimate")
-        ax.legend(fontsize=8)
+        self.canvas_state.legend(ax, len(history))
         ax.grid(True, alpha=0.3)
         self.canvas_cov.draw()
 
@@ -437,6 +447,9 @@ class SmootherTab(QWidget):
 
         # The config of the run on screen, not the widgets edited since.
         self._last_config.save(target / "config.toml")
+        # What the config does not hold: number of steps, seed, data file.
+        run = json.dumps(asdict(self._last_result["job"]), default=str, indent=2)
+        (target / "run.json").write_text(run + "\n", encoding="utf-8")
 
         (target / "metrics.csv").write_text(self.metrics.to_csv_text(), encoding="utf-8")
         (target / "metrics.tex").write_text(self.metrics.to_latex(), encoding="utf-8")

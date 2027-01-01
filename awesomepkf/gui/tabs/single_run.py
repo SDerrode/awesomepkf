@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import math
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -19,13 +22,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from awesomepkf.classes.sigma_points_set import SigmaPointsSet
 from awesomepkf.gui.session import SessionConfig
 from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
 from awesomepkf.gui.widgets.filter_picker import FilterPicker
 from awesomepkf.gui.widgets.metrics_table import MetricsTable
 from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
 from awesomepkf.gui.widgets.param_panel import ParamPanel
-from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker, failure_text
 
 
 class SingleRunTab(QWidget):
@@ -122,6 +126,11 @@ class SingleRunTab(QWidget):
         )
 
     def apply_config(self, cfg: SessionConfig) -> None:
+        """Put ``cfg`` in the widgets. Raises ``ValueError``, and changes nothing, on a name that does not exist."""
+        if self.filter_picker.cmb_model.findText(cfg.model_name) < 0:
+            raise ValueError(f"Unknown model {cfg.model_name!r}.")
+        if cfg.sigma_set and cfg.sigma_set not in SigmaPointsSet.registry:
+            raise ValueError(f"Unknown sigma-point set {cfg.sigma_set!r}.")
         self.filter_picker.set_filter(cfg.filter_name)
         self.filter_picker.set_model(cfg.model_name)
         self.filter_picker.set_sigma_set(cfg.sigma_set)
@@ -132,6 +141,24 @@ class SingleRunTab(QWidget):
         # Smoother / Joseph (after set_filter has gated the checkbox state).
         self.filter_picker.set_also_smoother(cfg.smoother)
         self.filter_picker.set_joseph_form(cfg.joseph)
+
+    def config_differences(self, cfg: SessionConfig) -> list[str]:
+        """What the widgets could not take from ``cfg`` (unknown parameter, out of range, too many digits)."""
+        out = []
+        particles = self.filter_picker.n_particles()
+        if None not in (cfg.n_particles, particles) and cfg.n_particles != particles:
+            out.append(f"n_particles: {cfg.n_particles} in the file, {particles} here")
+        if cfg.smoother and not self.filter_picker.also_smoother():
+            out.append(f"smoother: {cfg.filter_name.upper()} has none, ignored")
+        if cfg.joseph and not self.filter_picker.joseph_form():
+            out.append(f"joseph: {cfg.filter_name.upper()} has no Joseph form, ignored")
+        used = self.param_panel.values()
+        for key, value in cfg.overrides.items():
+            if key not in used:
+                out.append(f"{key} = {value:g}: not a parameter that can be edited for this model, ignored")
+            elif not math.isclose(used[key], value, rel_tol=1e-5):   # the boxes show 6 decimals
+                out.append(f"{key}: {value:g} in the file, {used[key]:g} here")
+        return out
 
     # ------------------------------------------------------------------
     # Run / cancel
@@ -147,6 +174,12 @@ class SingleRunTab(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, "Invalid configuration", str(exc))
             return
+
+        # The results on screen must belong to this run, also if it fails or is cancelled.
+        self._last_result = None
+        self.metrics.set_results({})
+        for canvas in (self.canvas_state, self.canvas_obs, self.canvas_innov):
+            canvas.clear()
 
         self._set_running(True)
         self._run_config = self.current_config()   # what Save Session will write
@@ -207,18 +240,22 @@ class SingleRunTab(QWidget):
         smoother_used = bool(payload.get("smoother_used"))
 
         self._draw(history, smoother_used=smoother_used)
+        warnings = {flt_label: payload["warnings"]}
 
         if smoother_used:
             sm_metrics = payload.get("smoother_metrics") or {}
             # Smoother acronym = filter acronym + "S" stripped of the trailing F.
             # PKF→PKS, EPKF→EPKS, UPKF→UPKS, UKF→UKS, PPF→PPS.
             sm_label = (flt_label[:-1] + "S") if flt_label.endswith("F") else f"{flt_label}-Smoother"
-            self.metrics.set_results({flt_label: metrics, sm_label: sm_metrics})
+            self.metrics.set_results({flt_label: metrics, sm_label: sm_metrics}, warnings)
         else:
-            self.metrics.set_results({flt_label: metrics})
+            self.metrics.set_results({flt_label: metrics}, warnings)
+        if payload.get("smoother_error"):
+            QMessageBox.warning(self, "Smoother failed",
+                                f"The filter's result is shown.\n\n{payload['smoother_error']}")
 
     def _on_failed(self, exc: Exception) -> None:
-        QMessageBox.critical(self, "Filter failed", f"{type(exc).__name__}: {exc}")
+        QMessageBox.critical(self, "Filter failed", failure_text(exc))
 
     def _cleanup(self) -> None:
         if self._thread is not None:
@@ -284,7 +321,7 @@ class SingleRunTab(QWidget):
 
         ax.set_xlabel("Time step")
         ax.set_title("State estimate" + (" — filter vs smoother" if smoother_used else ""))
-        ax.legend(fontsize=8)
+        self.canvas_state.legend(ax, len(history))
         self.canvas_state.draw()
 
         # ── Observations ───────────────────────────────────────────────
@@ -332,6 +369,9 @@ class SingleRunTab(QWidget):
 
         # The config of the run on screen, not the widgets edited since.
         self._last_config.save(target / "config.toml")
+        # What the config does not hold: number of steps, seed, data file.
+        run = json.dumps(asdict(self._last_result["job"]), default=str, indent=2)
+        (target / "run.json").write_text(run + "\n", encoding="utf-8")
 
         # Metrics CSV / LaTeX.
         (target / "metrics.csv").write_text(self.metrics.to_csv_text(), encoding="utf-8")

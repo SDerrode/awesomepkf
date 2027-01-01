@@ -14,29 +14,12 @@ from typing import Any
 import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker, _format_exception_chain
 
 # Sweep parameters that are NOT applied as model overrides but as
 # direct constructor knobs on the FilterRunner. ``n_particles`` is the
 # only one for now (PF / PPF particle count).
 _RUNNER_LEVEL_PARAMS: frozenset[str] = frozenset({"n_particles"})
-
-
-def _format_exception_chain(exc: BaseException) -> str:
-    """Render an exception together with its ``raise ... from ...`` chain.
-
-    The error popup in the Sensitivity / Comparison tabs shows only the
-    outermost wrapper otherwise, which often hides the actual cause
-    (e.g. a TypeError or NumericalError several frames deeper).
-    """
-    parts: list[str] = []
-    cur: BaseException | None = exc
-    seen: set[int] = set()
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        parts.append(f"{type(cur).__name__}: {cur}")
-        cur = cur.__cause__ or cur.__context__
-    return "  ←  ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -67,7 +50,7 @@ class SweepWorker(QObject):
         super().__init__(parent)
         self._job = job
         self._cancelled = False
-        self._dim_x: int | None = None   # for the NEES reference line (E[NEES] = dim_x)
+        self._dim_x: int | None = None   # size of the scored state: E[NEES] of a consistent filter
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -92,7 +75,8 @@ class SweepWorker(QObject):
         results: dict[str, dict[float, dict[str, float]]] = {f: {} for f in job.filters}
         # First exception encountered per filter (for surfacing to the UI).
         errors: dict[str, str] = {}
-        n_failed: dict[str, int] = dict.fromkeys(job.filters, 0)
+        n_failed: dict[str, int] = {}
+        warned: dict[str, dict[str, str]] = {}      # filter -> {kind of warning: first text}
         runs_per_filter = len(job.sweep_values) * job.n_seeds
 
         for value in job.sweep_values:
@@ -108,7 +92,7 @@ class SweepWorker(QObject):
                 for seed in range(job.n_seeds):
                     if self._cancelled:
                         return {"results": results, "errors": self._summary(errors, n_failed, runs_per_filter),
-                                "cancelled": True, "dim_x": self._dim_x}
+                                "cancelled": True, "job": job, "dim_x": self._dim_x, "warnings": warned}
                     done += 1
                     self.progress.emit(
                         done, total,
@@ -118,9 +102,18 @@ class SweepWorker(QObject):
                         m = self._one_run(filt, value, seed, overrides)
                     except Exception as exc:
                         m = {"mse_total": np.nan, "nees_mean": np.nan,
-                             "mse_smooth": np.nan, "nees_smooth": np.nan}
+                             "mse_smooth": np.nan, "nees_smooth": np.nan,
+                             "warnings": getattr(exc, "library_warnings", {})}
                         errors.setdefault(filt, _format_exception_chain(exc))
-                        n_failed[filt] += 1
+                        n_failed[filt] = n_failed.get(filt, 0) + 1
+                    if m.get("smoother_error"):
+                        key = f"{filt} (smoother)"
+                        errors.setdefault(key, m["smoother_error"])
+                        n_failed[key] = n_failed.get(key, 0) + 1
+                    for kind, text in m["warnings"].items():
+                        warned.setdefault(filt, {}).setdefault(
+                            kind, f"{text} [{job.sweep_param} = {value:g}]",
+                        )
                     mses.append(m.get("mse_total", np.nan))
                     neeses.append(m.get("nees_mean", np.nan))
                     mses_sm.append(m.get("mse_smooth", np.nan))
@@ -140,7 +133,7 @@ class SweepWorker(QObject):
                         "nees_smooth_std":  float(np.nanstd(neeses_sm)),
                     }
         return {"results": results, "errors": self._summary(errors, n_failed, runs_per_filter),
-                "cancelled": False, "job": job, "dim_x": self._dim_x}
+                "cancelled": False, "job": job, "dim_x": self._dim_x, "warnings": warned}
 
     @staticmethod
     def _summary(errors: dict[str, str], n_failed: dict[str, int], total: int) -> dict[str, str]:
@@ -168,7 +161,9 @@ class SweepWorker(QObject):
             smoother=self._job.smoother,
             joseph=self._job.joseph,
         )).execute()
-        self._dim_x = payload["param"].dim_x
+        param = payload["param"]
+        # Augmented models are scored on x only, not on the copy of y in the state.
+        self._dim_x = param.dim_x - param.dim_y if param.augmented else param.dim_x
         m = payload["metrics"]
         sm = payload.get("smoother_metrics") or {}
 
@@ -178,4 +173,5 @@ class SweepWorker(QObject):
         return {
             "mse_total": num(m["mse_total"]), "nees_mean": num(m["nees_mean"]),
             "mse_smooth": num(sm.get("mse_total")), "nees_smooth": num(sm.get("nees_mean")),
+            "smoother_error": payload["smoother_error"], "warnings": payload["warnings"],
         }

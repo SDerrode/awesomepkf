@@ -96,6 +96,12 @@ class BaseRunner(ABC):
         """Return the Param class (ParamLinear / ParamNonLinear)."""
         pass
 
+    def _is_renamed_model(self) -> bool:
+        """True for an old model name that the nonlinear factory still accepts."""
+        from awesomepkf.models.nonlinear import _DEPRECATED_NAMES
+
+        return self.model_name in _DEPRECATED_NAMES
+
     def _build_model(self):
         """
         Instantiates the model and builds the parameter object.
@@ -118,7 +124,7 @@ class BaseRunner(ABC):
         if self.model_name in factoryL.list_models():
             factory = factoryL
             param_class = param_class_linear
-        elif self.model_name in factoryNL.list_models():
+        elif self.model_name in factoryNL.list_models() or self._is_renamed_model():
             factory = factoryNL
             param_class = param_class_nonlinear
         else:

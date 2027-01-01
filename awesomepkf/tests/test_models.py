@@ -241,3 +241,12 @@ def test_old_gordon_name_still_builds_the_model_with_a_warning():
         old = ModelFactoryNonLinear.create("model_x1_y1_Gordon_classic")
     assert old.MODEL_NAME == "model_x1_y1_GordonTI_classic"
     assert "model_x1_y1_Gordon_classic" not in ModelFactoryNonLinear.list_models()
+
+
+def test_runner_accepts_the_old_gordon_name(tmp_path):
+    from awesomepkf.base_classes.filter_runner import FilterRunner, RunOptions
+
+    with pytest.warns(DeprecationWarning, match="GordonTI"):
+        runner = FilterRunner("epkf", "model_x1_y1_Gordon_classic", "simulation", N=5, sKey=0,
+                              options=RunOptions(base_dir=str(tmp_path)))
+    assert runner.model.MODEL_NAME == "model_x1_y1_GordonTI_classic"

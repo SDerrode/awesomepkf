@@ -108,6 +108,27 @@ Results change for the cases below. On the shipped models:
   the estimate itself may be unstable, and the docstrings say so.
 - `NonLinear_UKS` on non-additive noise: the backward pass now uses the same points on `[x; noise]` as the filter.
   The entry of 2.19.0 below said that the smoother inherited the filter's fix; only its forward pass did.
+- **GUI: what the window shows or saves is what was run** (no result changes):
+  - Sensitivity: the ideal NEES line of an augmented model was drawn at the size of `(x, y)`. It is now at the size of
+    `x`, on which the NEES is computed.
+  - When a smoother fails, the result of its filter is kept and the error is shown. Both were lost. The headless
+    runner prints the filter's metrics, then the error, and exits with code 2.
+  - The results of the previous run are cleared when a run starts. They stayed on screen, under "Done.", when every
+    filter failed or after a cancel.
+  - The warnings of the library (for example a PPF on a model that it only approximates) are shown under the results.
+    They only went to the terminal. A run that fails shows them with its error; the headless runner prints them too.
+  - Loading a config says what the window could not take: unknown parameter, number of particles out of range, value
+    with too many digits, smoother that the filter does not have. An unknown model or sigma-point set is refused; the
+    previous one was kept silently. A key that the file does not give takes its default, not the last value used.
+  - Sensitivity uses the parameters of the loaded config, and shows them. It ignored them.
+  - Save Session also writes `run.json` (number of steps, seed, data file), and `metrics.csv` has all the digits and an
+    empty cell for a missing value.
+  - The name of the smoother and the axis of a sweep come from the run, not from the boxes edited since. "Save config"
+    saves the Smoother tab when it is the one open.
+  - An error in an action (for example saving to a read-only folder) shows a message; it closed the window. A sweep on
+    a log scale without a single result no longer does either.
+- `FilterRunner` and the commands refused the old name `model_x1_y1_Gordon_classic`, which was announced as still
+  accepted.
 
 ### Added
 - Warnings when a result may be wrong: `NonLinear_PF` when the observation noise is not additive (attribute

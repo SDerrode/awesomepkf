@@ -44,7 +44,7 @@ def test_metrics_table_export(qtbot):
     })
     csv = w.to_csv_text()
     assert "metric,EPKF,UPKF" in csv
-    assert "mse_total,0.0360,0.0360" in csv
+    assert "mse_total,0.036,0.036" in csv
     tex = w.to_latex()
     assert r"\toprule" in tex and r"\bottomrule" in tex
     assert "EPKF" in tex and "UPKF" in tex

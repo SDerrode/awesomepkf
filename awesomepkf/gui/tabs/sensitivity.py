@@ -194,6 +194,10 @@ class SensitivityTab(QWidget):
         cfg_form = QFormLayout(cfg_box)
         cfg_form.addRow("Model:", self.cmb_model)
         cfg_form.addRow("Parameter to sweep:", self.cmb_param)
+        self.lbl_overrides = QLabel()
+        self.lbl_overrides.setWordWrap(True)
+        self._set_overrides({})
+        cfg_form.addRow("Other parameters:", self.lbl_overrides)
         cfg_form.addRow("Scale:", self.cmb_scale)
         cfg_form.addRow("Start:", self.spn_start)
         cfg_form.addRow("Stop:", self.spn_stop)
@@ -224,6 +228,7 @@ class SensitivityTab(QWidget):
         self.progress.setRange(0, 1)
         self.lbl_status = QLabel("")
         self.lbl_status.setStyleSheet("color: gray;")
+        self.lbl_status.setWordWrap(True)   # a library warning is a long line
 
         button_row = QHBoxLayout()
         button_row.addWidget(self.btn_run)
@@ -263,6 +268,7 @@ class SensitivityTab(QWidget):
         self.btn_cancel.clicked.connect(self._on_cancel)
         self.cmb_model.currentTextChanged.connect(self._refresh_param_combo)
         self.cmb_model.currentTextChanged.connect(self._refresh_filter_compat)
+        self.cmb_model.currentTextChanged.connect(lambda _name: self._set_overrides({}))
 
         self._thread: QThread | None = None
         self._worker: SweepWorker | None = None
@@ -274,6 +280,13 @@ class SensitivityTab(QWidget):
     # ------------------------------------------------------------------
     # Build values
     # ------------------------------------------------------------------
+
+    def _set_overrides(self, overrides: dict[str, float]) -> None:
+        """Parameters of the loaded config that the sweep keeps fixed; shown, not editable here."""
+        self._overrides = dict(overrides)
+        self.lbl_overrides.setText(
+            ", ".join(f"{k} = {v:g}" for k, v in overrides.items()) or "model defaults",
+        )
 
     def _refresh_param_combo(self, model_name: str) -> None:
         """Populate the parameter dropdown with model + universal knobs."""
@@ -333,6 +346,7 @@ class SensitivityTab(QWidget):
             self.cmb_sigma.setCurrentText(cfg.sigma_set)
         if cfg.n_particles:
             self.spn_particles.setValue(int(cfg.n_particles))
+        self._set_overrides(cfg.overrides)
         self.chk_smoother.setChecked(bool(cfg.smoother))
         self.chk_joseph.setChecked(bool(cfg.joseph))
 
@@ -375,6 +389,7 @@ class SensitivityTab(QWidget):
             n_particles=self.spn_particles.value(),
             smoother=self.chk_smoother.isChecked(),
             joseph=self.chk_joseph.isChecked(),
+            overrides=self._overrides,
         )
 
         total = len(values) * len(filters) * job.n_seeds
@@ -383,6 +398,10 @@ class SensitivityTab(QWidget):
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.lbl_status.setText("")
+        self._run_scale = self.cmb_scale.currentText()
+        # The plots on screen must belong to this sweep, also if it fails or is cancelled.
+        self.canvas_mse.clear()
+        self.canvas_nees.clear()
 
         self._thread = QThread(self)
         self._worker = SweepWorker(job)
@@ -406,10 +425,8 @@ class SensitivityTab(QWidget):
         self.lbl_status.setText(msg)
 
     def _on_finished(self, payload: dict[str, Any]) -> None:
-        if payload.get("cancelled"):
-            self.lbl_status.setText("Cancelled.")
-        else:
-            self.lbl_status.setText("Done.")
+        notes = [f"⚠ {f}: {msg}" for f, kinds in payload["warnings"].items() for msg in kinds.values()]
+        self.lbl_status.setText("\n".join(["Cancelled." if payload.get("cancelled") else "Done.", *notes]))
         self._draw(payload)
 
         errors = payload.get("errors") or {}
@@ -443,12 +460,13 @@ class SensitivityTab(QWidget):
         if not results:
             return
         cmap = ["tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple", "tab:brown"]
-        scale_log = self.cmb_scale.currentText() == _SCALE_LOG
-        smoother_on = bool(payload.get("job") and payload["job"].smoother)
+        scale_log = self._run_scale == _SCALE_LOG
+        job = payload["job"]
+        smoother_on = job.smoother
 
         for canvas, key, ylabel, ideal in [
             (self.canvas_mse,  "mse",  "MSE",       None),
-            # A consistent filter has E[NEES] = dim_x.
+            # E[NEES] of a consistent filter = number of scored components.
             (self.canvas_nees, "nees", "NEES mean", payload.get("dim_x")),
         ]:
             canvas.clear()
@@ -477,9 +495,10 @@ class SensitivityTab(QWidget):
 
             if ideal is not None:
                 ax.axhline(ideal, color="black", linestyle=":", linewidth=0.8, label="ideal")
-            ax.set_xlabel(self.cmb_param.currentText() or "param")
+            ax.set_xlabel(job.sweep_param)
             ax.set_ylabel(ylabel)
-            if scale_log:
+            # Without a single finite point, a log axis cannot be drawn.
+            if scale_log and np.isfinite(ax.dataLim.minposx):
                 ax.set_xscale("log")
             ax.legend(fontsize=8)
             ax.grid(True, alpha=0.3)

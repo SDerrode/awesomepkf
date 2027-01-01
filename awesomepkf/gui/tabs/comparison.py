@@ -38,7 +38,7 @@ from awesomepkf.gui.widgets.data_source_panel import DataSourcePanel
 from awesomepkf.gui.widgets.metrics_table import MetricsTable
 from awesomepkf.gui.widgets.mpl_canvas import MplCanvas
 from awesomepkf.gui.widgets.param_panel import ParamPanel
-from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker, failure_text
 
 # Reuse the model picker from FilterPicker (without the filter combo).
 from awesomepkf.models.linear import ModelFactoryLinear
@@ -151,6 +151,9 @@ class ComparisonTab(QWidget):
         self._all_results: dict[str, dict] = {}
         self._all_histories: dict[str, list] = {}
         self._smoother_histories: dict[str, list] = {}
+        self._warnings: dict[str, dict[str, str]] = {}
+        self._failures: dict[str, str] = {}
+        self._cancelled = False
         self._thread: QThread | None = None
         self._worker: FilterWorker | None = None
 
@@ -283,13 +286,19 @@ class ComparisonTab(QWidget):
         self._all_results.clear()
         self._all_histories.clear()
         self._smoother_histories.clear()
-        self._failures: dict[str, str] = {}
+        self._warnings.clear()
+        self._failures.clear()
+        self._cancelled = False
+        # The results on screen must belong to this run, also if it fails or is cancelled.
+        self.metrics.set_results({})
+        self.canvas.clear()
         self._set_running(True)
         self._run_next_in_queue()
 
     def _on_cancel(self) -> None:
         if self._worker is not None:
             self._worker.cancel()
+        self._cancelled = True
         self._queue.clear()
         self.btn_cancel.setEnabled(False)
 
@@ -320,6 +329,9 @@ class ComparisonTab(QWidget):
         spec = FILTER_SPECS[job.filter_name]
         self._all_results[spec.acronym]   = payload.get("metrics") or {}
         self._all_histories[spec.acronym] = payload.get("history") or []
+        self._warnings[spec.acronym]      = payload["warnings"]
+        if payload.get("smoother_error"):
+            self._failures[SMOOTHER_MAP[job.filter_name].smoother_acronym] = payload["smoother_error"]
 
         # If this filter also ran its smoother, register a second logical
         # column (e.g. PKS next to PKF) keyed by the smoother acronym.
@@ -333,7 +345,7 @@ class ComparisonTab(QWidget):
 
     def _on_one_failed(self, exc: Exception, job: FilterJob) -> None:
         spec = FILTER_SPECS[job.filter_name]
-        self._failures[spec.acronym] = f"{type(exc).__name__}: {exc}"
+        self._failures[spec.acronym] = failure_text(exc)
 
     def _report_failures(self) -> None:
         if not self._failures:
@@ -342,8 +354,8 @@ class ComparisonTab(QWidget):
         QMessageBox.warning(
             self,
             "Some filters failed",
-            "These filters errored on the selected model "
-            "(other filters' results are still shown):\n\n" + "\n".join(lines),
+            "These filters or smoothers failed on the selected model; "
+            "the results of the others are shown:\n\n" + "\n".join(lines),
         )
 
     def _cleanup_thread(self) -> None:
@@ -360,7 +372,11 @@ class ComparisonTab(QWidget):
         self.btn_cancel.setEnabled(on)
         self.progress.setVisible(on)
         if not on:
-            self.lbl_status.setText("Done.")
+            self.lbl_status.setText(
+                "Cancelled." if self._cancelled
+                else "Done." if self._all_histories
+                else "All filters failed."
+            )
 
     # ------------------------------------------------------------------
     # Rendering
@@ -384,7 +400,7 @@ class ComparisonTab(QWidget):
             sm_label = flt_to_sm.get(flt_label)
             if sm_label and sm_label in self._all_results:
                 ordered[sm_label] = self._all_results[sm_label]
-        self.metrics.set_results(ordered)
+        self.metrics.set_results(ordered, self._warnings)
 
         self.canvas.clear()
         ax = self.canvas.add_subplot(1, 1, 1)
@@ -423,5 +439,5 @@ class ComparisonTab(QWidget):
 
         ax.set_xlabel("Time step")
         ax.set_title("State estimates — comparison")
-        ax.legend(fontsize=8)
+        self.canvas.legend(ax, len(first))
         self.canvas.draw()

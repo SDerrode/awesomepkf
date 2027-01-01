@@ -41,6 +41,11 @@ class MplCanvas(QWidget):
     def add_subplot(self, *args, **kwargs):
         return self.fig.add_subplot(*args, **kwargs)
 
+    @staticmethod
+    def legend(ax, n_points: int) -> None:
+        """Legend in the emptiest corner; fixed on long runs, where the search takes a second."""
+        ax.legend(fontsize=8, loc="best" if n_points <= 10_000 else "upper right")
+
     def draw(self) -> None:
         self.canvas.draw_idle()
 

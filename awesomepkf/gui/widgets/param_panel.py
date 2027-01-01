@@ -37,6 +37,7 @@ class ParamPanel(QGroupBox):
         self._form = QFormLayout(self)
         self._spinboxes: dict[str, QDoubleSpinBox] = {}
         self._defaults: dict[str, float] = {}
+        self._model_values: dict[str, float] = {}   # before the rounding of the spinbox
         self._placeholder = QLabel("(no model selected)")
         self._form.addRow(self._placeholder)
 
@@ -68,6 +69,7 @@ class ParamPanel(QGroupBox):
             # (e.g. R_MIN=1e-8 -> 0) is not read back as a user override.
             # shortcut: such tiny values cannot be edited here; use a TOML override.
             self._defaults[key] = float(spin.value())
+            self._model_values[key] = val
 
     def overrides(self) -> dict[str, float]:
         """Return only those values that differ from the model default."""
@@ -77,6 +79,10 @@ class ParamPanel(QGroupBox):
             if v != self._defaults.get(key):
                 out[key] = v
         return out
+
+    def values(self) -> dict[str, float]:
+        """The value of every parameter that a run will use."""
+        return self._model_values | self.overrides()
 
     def apply_overrides(self, overrides: dict[str, float]) -> None:
         """Programmatically set spinbox values; missing keys are ignored."""
@@ -95,6 +101,7 @@ class ParamPanel(QGroupBox):
             self._form.removeRow(0)
         self._spinboxes.clear()
         self._defaults.clear()
+        self._model_values.clear()
 
     @staticmethod
     def _instantiate(model_name: str):

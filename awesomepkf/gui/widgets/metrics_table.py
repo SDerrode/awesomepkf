@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -35,6 +36,12 @@ class MetricsTable(QWidget):
         )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 
+        self._results: dict[str, dict[str, float]] = {}
+
+        self.lbl_notes = QLabel("")          # warnings of the library about the run
+        self.lbl_notes.setWordWrap(True)
+        self.lbl_notes.setVisible(False)
+
         self.btn_csv = QPushButton("Export CSV…")
         self.btn_csv.clicked.connect(self._on_export_csv)
 
@@ -48,14 +55,21 @@ class MetricsTable(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.table)
+        layout.addWidget(self.lbl_notes)
         layout.addLayout(bot)
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def set_results(self, results: dict[str, dict[str, float]]) -> None:
-        """``results = {column_label: {metric_name: value}}``."""
+    def set_results(
+        self, results: dict[str, dict[str, float]], warnings: dict[str, dict[str, str]] | None = None,
+    ) -> None:
+        """``results = {column_label: {metric_name: value}}``, ``warnings = {column_label: {kind: text}}``."""
+        self._results = results
+        notes = [f"⚠ {label}: {text}" for label, kinds in (warnings or {}).items() for text in kinds.values()]
+        self.lbl_notes.setText("\n".join(notes))
+        self.lbl_notes.setVisible(bool(notes))
         self.table.clear()
         self.table.setRowCount(len(self._metrics))
         self.table.setColumnCount(len(results))
@@ -73,17 +87,12 @@ class MetricsTable(QWidget):
                 self.table.setItem(row, col, item)
 
     def to_csv_text(self) -> str:
-        labels = [
-            self.table.horizontalHeaderItem(c).text() if self.table.horizontalHeaderItem(c) else f"col{c}"
-            for c in range(self.table.columnCount())
-        ]
-        lines = ["metric," + ",".join(labels)]
-        for r in range(self.table.rowCount()):
-            metric = self.table.verticalHeaderItem(r).text()
-            cells = []
-            for c in range(self.table.columnCount()):
-                item = self.table.item(r, c)
-                cells.append(item.text() if item else "")
+        """The results with all their digits, a missing one left empty; the screen and the LaTeX
+        table show 4 decimals."""
+        lines = ["metric," + ",".join(self._results)]
+        for metric in self._metrics:
+            values = [mp.get(metric) for mp in self._results.values()]
+            cells = [repr(float(v)) if isinstance(v, (int, float)) else "" for v in values]
             lines.append(f"{metric}," + ",".join(cells))
         return "\n".join(lines) + "\n"
 

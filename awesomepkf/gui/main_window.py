@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PyQt6.QtCore import QSettings, QSize
@@ -17,11 +18,13 @@ from PyQt6.QtWidgets import (
 from awesomepkf.gui import __version__
 from awesomepkf.gui.app import APP_NAME, ORG_NAME
 from awesomepkf.gui.session import SessionConfig, load_config
+from awesomepkf.gui.smoother_mapping import SMOOTHER_MAP
 from awesomepkf.gui.tabs.comparison import ComparisonTab
 from awesomepkf.gui.tabs.demo_gallery import DemoGalleryTab
 from awesomepkf.gui.tabs.sensitivity import SensitivityTab
 from awesomepkf.gui.tabs.single_run import SingleRunTab
 from awesomepkf.gui.tabs.smoother import SmootherTab
+from awesomepkf.models.nonlinear import _DEPRECATED_NAMES
 
 
 class MainWindow(QMainWindow):
@@ -61,10 +64,7 @@ class MainWindow(QMainWindow):
         # ── Optional pre-load ───────────────────────────────────────────────
         if initial_config is not None:
             try:
-                cfg = load_config(initial_config)
-                self.single_run_tab.apply_config(cfg)
-                self._tabs.setCurrentWidget(self.single_run_tab)
-                self.statusBar().showMessage(f"Loaded config: {initial_config}")
+                self._apply_config(load_config(initial_config), str(initial_config))
             except Exception as exc:
                 QMessageBox.warning(
                     self, "Config load failed",
@@ -108,19 +108,37 @@ class MainWindow(QMainWindow):
         if not path_str:
             return
         try:
-            cfg = load_config(Path(path_str))
+            self._apply_config(load_config(Path(path_str)), path_str)
         except Exception as exc:
             QMessageBox.critical(self, "Load failed", str(exc))
-            return
-        self.single_run_tab.apply_config(cfg)
-        self.smoother_tab.apply_config(cfg)
-        self.comparison_tab.apply_config(cfg)
-        self.sensitivity_tab.apply_config(cfg)
+
+    def _apply_config(self, cfg: SessionConfig, source: str) -> None:
+        """Put ``cfg`` in every tab, show Single Run, and say what the widgets could not take."""
+        cfg = replace(cfg, model_name=_DEPRECATED_NAMES.get(cfg.model_name, cfg.model_name))
+        # A key that the file does not give takes its default, not what the last config left.
+        filled = replace(cfg, sigma_set=cfg.sigma_set or "wan2000",
+                         n_particles=min(cfg.n_particles or 500, 100_000))
+        self.single_run_tab.apply_config(filled)   # first: it refuses an unknown name
+        self.smoother_tab.apply_config(filled)
+        self.comparison_tab.apply_config(filled)
+        # It has no parameter boxes: give it the values that Single Run took.
+        used = self.single_run_tab.current_config().overrides
+        self.sensitivity_tab.apply_config(replace(filled, overrides=used))
         self._tabs.setCurrentWidget(self.single_run_tab)
-        self.statusBar().showMessage(f"Loaded {path_str}")
+        self.statusBar().showMessage(f"Loaded {source}")
+        lost = self.single_run_tab.config_differences(cfg)
+        if lost:
+            self.statusBar().showMessage(f"Loaded {source}, with changes")
+            QMessageBox.warning(
+                self, "Config changed",
+                f"Run will not use exactly what is in {source}:\n\n"
+                + "\n".join(f"  • {text}" for text in lost),
+            )
 
     def _on_save_config(self) -> None:
-        cfg = self.single_run_tab.current_config()
+        # Comparison and Sensitivity hold several filters: no single config to save there.
+        tab = self.smoother_tab if self._tabs.currentWidget() is self.smoother_tab else self.single_run_tab
+        cfg = tab.current_config()
         path_str, _ = QFileDialog.getSaveFileName(
             self, "Save config", "config.toml", "TOML files (*.toml)",
         )
@@ -143,15 +161,16 @@ class MainWindow(QMainWindow):
         )
 
     def _apply_preset(self, cfg: SessionConfig) -> None:
-        self.single_run_tab.apply_config(cfg)
-        self.smoother_tab.apply_config(cfg)
-        self.comparison_tab.apply_config(cfg)
-        self.sensitivity_tab.apply_config(cfg)
+        try:
+            self._apply_config(cfg, f"preset: {cfg.label}")
+        except Exception as exc:   # an exception that leaves a slot aborts the process
+            QMessageBox.critical(self, "Load failed", str(exc))
+            return
         # If the preset explicitly asks for the smoother, jump to the
         # Smoother tab; otherwise land on Single Run (legacy behaviour).
-        target = self.smoother_tab if cfg.smoother else self.single_run_tab
+        has_smoother = cfg.smoother and cfg.filter_name in SMOOTHER_MAP
+        target = self.smoother_tab if has_smoother else self.single_run_tab
         self._tabs.setCurrentWidget(target)
-        self.statusBar().showMessage(f"Loaded preset: {cfg.label}")
 
     # ------------------------------------------------------------------
     # Geometry persistence

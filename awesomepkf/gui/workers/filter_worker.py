@@ -17,6 +17,9 @@ before being emitted via the ``finished`` signal.
 
 from __future__ import annotations
 
+import logging
+import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,6 +47,54 @@ class FilterJob:
     overrides: dict[str, float] | None = None  # model scalars, set before the param is built
     smoother: bool = False                     # also run the matching smoother
     joseph: bool = False                       # Joseph form (Kalman family only)
+
+
+class _WarningCollector(logging.Handler):
+    """Keep the warnings that the library logs on the current thread, grouped by kind."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        # format string -> distinct texts without the class name: the smoother repeats the
+        # forward pass, hence its warnings
+        self._seen: dict[str, dict[str, str]] = {}
+        self._thread_id = threading.get_ident()   # another tab can run at the same time
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread == self._thread_id:
+            text = record.getMessage()
+            key = re.sub(r"^(Non)?Linear_\w+", "", text)
+            self._seen.setdefault(str(record.msg), {}).setdefault(key, text)
+
+    def messages(self) -> dict[str, str]:
+        """``{kind: first text of this kind, and how many others}``."""
+        out = {}
+        for kind, texts in self._seen.items():
+            first, *others = texts.values()
+            out[kind] = f"{first} (and {len(others)} more like this)" if others else first
+        return out
+
+
+def _format_exception_chain(exc: BaseException) -> str:
+    """Render an exception together with its ``raise ... from ...`` chain.
+
+    The error popup in the Sensitivity / Comparison tabs shows only the
+    outermost wrapper otherwise, which often hides the actual cause
+    (e.g. a TypeError or NumericalError several frames deeper).
+    """
+    parts: list[str] = []
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        parts.append(f"{type(cur).__name__}: {cur}")
+        cur = cur.__cause__ or cur.__context__
+    return "  ←  ".join(parts)
+
+
+def failure_text(exc: Exception) -> str:
+    """The error of a failed run, with the warnings logged before it: they often explain it."""
+    notes = [f"⚠ {text}" for text in getattr(exc, "library_warnings", {}).values()]
+    return "\n".join([f"{type(exc).__name__}: {exc}", *notes])
 
 
 class FilterWorker(QObject):
@@ -80,8 +131,25 @@ class FilterWorker(QObject):
     def execute(self) -> dict[str, Any]:
         """Run the job on the calling thread; return the payload, raise on error.
 
-        Shared by :meth:`run`, the sweep worker and the headless runner.
+        Shared by :meth:`run`, the sweep worker and the headless runner. The payload holds
+        the library's ``warnings`` (``{kind: text}``), and ``smoother_error`` (text or ``None``): a smoother that
+        fails does not take the filter's result with it.
         """
+        collector = _WarningCollector()
+        library_logger = logging.getLogger("awesomepkf")
+        library_logger.addHandler(collector)
+        try:
+            payload = self._execute()
+        except Exception as exc:
+            exc.library_warnings = collector.messages()
+            raise
+        finally:
+            library_logger.removeHandler(collector)
+        if not payload.get("cancelled"):
+            payload["warnings"] = collector.messages()
+        return payload
+
+    def _execute(self) -> dict[str, Any]:
         self.progress.emit("Building filter…")
         runner = self._build_runner()
         if self._cancelled:
@@ -100,22 +168,29 @@ class FilterWorker(QObject):
             "metrics": _metrics(runner, hist, "Xkp1_update", "PXXkp1_update", innovations=True),
             "param": runner.param,
             "spec": runner.spec,
+            "job": self._job,
             "smoother_used": False,
+            "smoother_error": None,
         }
 
         if self._job.smoother:
             if self._job.filter_name not in SMOOTHER_MAP:
-                self.progress.emit(
-                    f"No smoother registered for {self._job.filter_name!r} — skipping."
+                logging.getLogger(__name__).warning(
+                    "%s has no smoother: only the filter was run.", runner.spec.acronym,
                 )
             else:
                 self.progress.emit("Running backward smoother…")
-                self._run_smoother(runner)
-                payload["smoother_used"] = True
-                self.progress.emit("Computing smoothed metrics…")
-                payload["smoother_metrics"] = _metrics(
-                    runner, hist, "Xkp1_smooth", "PXXkp1_smooth", innovations=False,
-                )
+                try:
+                    self._run_smoother(runner)
+                    self.progress.emit("Computing smoothed metrics…")
+                    payload["smoother_metrics"] = _metrics(
+                        runner, hist, "Xkp1_smooth", "PXXkp1_smooth", innovations=False,
+                    )
+                    payload["smoother_used"] = True
+                except Exception as exc:
+                    payload["smoother_error"] = _format_exception_chain(exc)
+        if self._cancelled:
+            return {"cancelled": True}
         return payload
 
     # ------------------------------------------------------------------

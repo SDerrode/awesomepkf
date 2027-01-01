@@ -34,16 +34,26 @@ def run_headless(
     try:
         payload = _run(cfg, n_steps, seed)
     except Exception as exc:
+        _print_warnings(getattr(exc, "library_warnings", {}))
         print(f"error: filter run failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
+    _print_warnings(payload["warnings"])
     _print_metrics(payload["spec"].acronym, payload["metrics"], cfg, n_steps, seed)
     if payload.get("smoother_used"):
         from awesomepkf.gui.smoother_mapping import SMOOTHER_MAP
 
         label = SMOOTHER_MAP[cfg.filter_name].smoother_acronym
         _print_metrics(label, payload["smoother_metrics"], cfg, n_steps, seed)
+    if payload["smoother_error"]:
+        print(f"error: smoother run failed: {payload['smoother_error']}", file=sys.stderr)
+        return 2
     return 0
+
+
+def _print_warnings(warnings: dict[str, str]) -> None:
+    for text in warnings.values():
+        print(f"warning: {text}", file=sys.stderr)
 
 
 def _run(cfg: SessionConfig, n_steps: int, seed: int) -> dict:
