@@ -171,7 +171,7 @@ class PKF:
         TypeError
             If ``param`` is not an instance of ``ParamLinear`` or ``ParamNonLinear``.
         ParamError
-            If ``sKey`` is not an integer or ``None``.
+            If ``sKey`` is neither ``None`` nor an integer >= 0.
         ParamError
             If ``verbose`` is not in ``{0, 1, 2}``.
         """
@@ -180,8 +180,8 @@ class PKF:
             raise TypeError(
                 "param must be an instance of ParamLinear or ParamNonLinear"
             )
-        if sKey is not None and not isinstance(sKey, int):
-            raise ParamError("sKey must be None or an integer")
+        if sKey is not None and not (isinstance(sKey, int) and sKey >= 0):
+            raise ParamError(f"sKey must be None or an integer >= 0, got {sKey!r}.")
         if verbose not in [0, 1, 2]:
             raise ParamError("verbose must be 0, 1 or 2")
 

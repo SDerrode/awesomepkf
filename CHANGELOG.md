@@ -127,6 +127,11 @@ Results change for the cases below. On the shipped models:
     saves the Smoother tab when it is the one open.
   - An error in an action (for example saving to a read-only folder) shows a message; it closed the window. A sweep on
     a log scale without a single result no longer does either.
+- `FilterRunner`: `n_particles=None` and `sigmaSet=None` take the default (300, `wan2000`); they stopped the run. In
+  `from_file` mode the default file name follows the kind of the model, like the simulator's: a linear model with a
+  nonlinear filter never found its file.
+- A negative seed is refused with a clear message, and `awesomepkf-fit-pkf` lists the columns of the file when one is
+  missing or not numeric, instead of a traceback.
 - `FilterRunner` and the commands refused the old name `model_x1_y1_Gordon_classic`, which was announced as still
   accepted.
 
@@ -136,6 +141,8 @@ Results change for the cases below. On the shipped models:
   `estimate_pmm_params(standardise=False)` when a variance is more than 0.05 away from 1.
 - `back_action_lrt` warns when some directions of `X` never reach `Y`: the p-value uses `dim_x * dim_y` degrees of
   freedom, which is then too many, so the test rejects too rarely. The degrees of freedom do not change.
+- `estimate_noise_em` warns when `Y` does not fix all the parameters of `Q` (always the case of the full `Q`): the
+  result then depends on `Q_init`.
 - `read_unknown_file(..., has_header=None)`: say whether the first line holds the names instead of guessing.
 
 ### Changed
@@ -153,6 +160,7 @@ Results change for the cases below. On the shipped models:
 - `save_pickle` stores the history by column: files are smaller and load faster. Files written by earlier
   versions can still be read; earlier versions cannot read the new files.
 - The commands no longer import sympy and pandas before they need them.
+- `awesomepkf-simulate` no longer accepts `--plot` and `--save-history`, which it ignored.
 
 ### Documentation
 - Corrected statements that no longer matched the code: the UKF on non-additive noise (multiplicative
@@ -164,6 +172,11 @@ Results change for the cases below. On the shipped models:
   class; the back-action trade-off penalty is 7.0 % at A^xy = 0.5 (the README said ~20 %); run times of the
   six smoothers since 2.19.0; what the spread of `em_observability.py` and the `Axy_only` row of
   `backaction_oscillator.py` mean.
+- `experiments/em_realdata.py` takes its verdict from a Granger test on all the lags of a VAR of order BIC + 1. The
+  tests at lag 1 alone often find a link that does not exist when the truth is a VAR(2) (32 to 61 % of the records). The
+  seven verdicts do not change. The text no longer says that chi2 rejects too often, nor that the surrogates protect
+  from a wrong order.
+- All the tutorials are executed again with this version, with their outputs.
 
 ### Tests
 - `test_oracles.py` checks the filters, smoothers, sigma-point sets, particle weights, EM steps and metrics

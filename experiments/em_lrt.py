@@ -180,6 +180,7 @@ def main(seeds=350, N=400, npow=120):
     ax2.legend(loc="upper left")
     ax2.grid(alpha=0.3)
     fig.tight_layout()
+    OUT.mkdir(exist_ok=True)
     fig.savefig(OUT / "em_lrt.pdf")
     fig.savefig(OUT / "em_lrt_preview.png", dpi=150)
     print(f"figure written to {OUT / 'em_lrt.pdf'}")

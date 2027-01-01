@@ -10,6 +10,7 @@ check the exit code.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -276,3 +277,51 @@ def test_help_does_not_load_sympy_nor_pandas(module):
             "print('LOADED', [m for m in ('sympy', 'pandas') if m in sys.modules])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip().endswith("LOADED []")
+
+
+def test_runner_without_n_particles_takes_the_default_of_the_filter(tmp_path):
+    """None replaced the default, and the run stopped on a TypeError."""
+    from awesomepkf.base_classes.filter_runner import FilterRunner, RunOptions
+
+    runner = FilterRunner("ppf", "model_x1_y1_pairwise", "simulation", N=5, sKey=0,
+                          options=RunOptions(base_dir=str(tmp_path)))
+    runner.run()
+    assert runner.runner_instance.n_particles == 300
+
+
+def test_default_data_file_is_the_one_of_the_simulator(tmp_path):
+    """Its name follows the kind of the model, not the kind of the filter."""
+    from awesomepkf.base_classes.filter_runner import FilterRunner, RunOptions
+
+    runner = FilterRunner("epkf", "model_x1_y1_AQ_pairwise", "from_file",
+                          options=RunOptions(base_dir=str(tmp_path)))
+    assert Path(runner.data_filename).name == "dataLinear_model_x1_y1_AQ_pairwise.csv"
+
+
+def test_simulator_refuses_the_options_it_would_ignore(monkeypatch, capsys):
+    from awesomepkf import run_simulator
+
+    monkeypatch.setattr("sys.argv", ["simulate", "--linear-model-name", "model_x1_y1_AQ_classic", "--plot"])
+    with pytest.raises(SystemExit):
+        run_simulator.parse_arguments()
+    assert "--plot" in capsys.readouterr().err
+
+
+def test_negative_seed_is_refused_with_a_clear_message():
+    from awesomepkf.classes.seed_generator import SeedGenerator
+    from awesomepkf.utils.exceptions import ParamError
+
+    with pytest.raises(ParamError, match=">= 0"):
+        SeedGenerator(-1)
+
+
+@pytest.mark.parametrize("col", ["nope", "text", 7])
+def test_fit_on_a_bad_column_lists_the_columns(col):
+    import pandas as pd
+
+    from awesomepkf.learning import estimate_pmm_params
+    from awesomepkf.utils.exceptions import ParamError
+
+    data = pd.DataFrame({"text": ["a", "b"] * 20, "y": range(40)})
+    with pytest.raises(ParamError, match=r"Columns of the data: \['text', 'y'\]"):
+        estimate_pmm_params(data, x_col=col, y_col="y")

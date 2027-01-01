@@ -17,22 +17,16 @@ Removing the gauge is **not** enough to identify the full joint ``Q``
 ---------------------------------------------------------------------
 Even with ``A`` fixed and the couple observable (X reconstructible from the
 Y-sequence — ``A_yx != 0`` in the scalar case, a *necessary* condition: with
-``A_yx = 0`` the likelihood is exactly flat in ``Q_xx``), the cross-noise
-``Q_xy`` is **effectively non-identified from the hidden state**. The joint-``Q``
-Fisher information is numerically singular along a ``Q_xy``-dominated direction:
-``Q_xy`` trades off against the diagonal blocks along a near-flat likelihood
-ridge (bounded only by the PSD constraint on ``Q``). Verified numerically:
+``A_yx = 0`` the likelihood is exactly flat in ``Q_xx``), the law of ``Y`` leaves
+``dim_x (dim_x + 1) / 2`` directions of ``Q`` free. For a stationary couple the
+likelihood is exactly flat along them (up to the effect of the fixed initial law),
+within the limit set by ``Q`` being PSD: ``Q_xy`` trades off against the diagonal
+blocks. With X observed, or with ``Q_xx`` and ``Q_yy`` known, ``Q_xy`` is well
+determined; with the blocks free and X hidden, the result depends on ``Q_init``
+however large ``N`` is.
 
-- *Conditional* on the diagonal blocks ``Q_xx``, ``Q_yy`` (or with X observed),
-  ``Q_xy`` is **sharply** identified — the complete-data estimate is precise even
-  at small ``N``.
-- *Jointly* (blocks free, X hidden) the per-observation information along the
-  ridge does not grow with ``N``; the EM endpoint for ``Q_xy`` tracks the
-  **initialisation**, not the data, and does not approach the truth as ``N``
-  grows.
-
-The X- and Y-noise blocks move along that ridge too, so in the full model they
-depend on the initialisation as well. Pass ``block_diagonal=True`` to estimate
+The X- and Y-noise blocks move along these directions too, so in the full model
+they depend on the initialisation as well. Pass ``block_diagonal=True`` to estimate
 the block-diagonal sub-model (``Q_xy = 0``). It is identified, and recovers
 cleanly at modest ``N``, for ``(dim_x, dim_y)`` = (1, 1), (1, 2) and (2, 2), but
 **not** when ``Y`` is too small for ``X``, e.g. (2, 1), (3, 1), (3, 2) or (4, 2):
@@ -77,10 +71,11 @@ innovation decomposition), which EM increases monotonically.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve
+from scipy.linalg import LinAlgError, cho_factor, cho_solve, solve_discrete_lyapunov
 
 from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
@@ -88,6 +83,8 @@ from awesomepkf.models.linear._amq import LinearAmQ
 from awesomepkf.utils.exceptions import NumericalError, ParamError
 
 __all__ = ["EMNoiseResult", "estimate_noise_em"]
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -100,8 +97,9 @@ class EMNoiseResult:
         Estimated joint process-noise covariance, shape ``(dim_xy, dim_xy)``,
         symmetric PSD.
     loglik : list[float]
-        Observed-data log-likelihood at each iteration (``loglik[t]`` uses the
-        Q of iteration ``t``); monotone non-decreasing if EM behaves.
+        Observed-data log-likelihood at each iteration, computed **before** its M-step:
+        the returned ``Q`` is one step ahead of ``loglik[-1]``. Monotone non-decreasing
+        if EM behaves.
     n_iter : int
         Number of EM iterations performed.
     converged : bool
@@ -179,6 +177,41 @@ def _gaussian_loglik(history) -> float:
         quad = float((i.T @ cho_solve(cf, i, check_finite=False)).item())
         ll += -0.5 * (S.shape[0] * log2pi + logdet + quad)
     return ll
+
+
+def _identifiable_noise_rank(A, Q, dim_x, block_diagonal) -> tuple[int, int]:
+    """``(number of parameters of Q that the law of Y fixes, number of free parameters)``.
+
+    With ``A`` known, the law of a stationary ``Y`` is its autocovariance sequence, which is
+    linear in ``Q``: the rank of that map is the number of identifiable parameters. An ``A`` that
+    is not stable is scaled down first, which does not change the rank when X is observable.
+    Variables are measured in units of their noise, so the rank does not depend on the units of
+    the data.
+    """
+    dim_xy = A.shape[0]
+    sd = np.sqrt(np.diag(Q))
+    A = A * sd / sd[:, None]
+    rho = np.abs(np.linalg.eigvals(A)).max()
+    if rho > 0.99:  # the Lyapunov equation is singular on the unit circle
+        A = A * (0.9 / rho)
+    columns = []
+    for i in range(dim_xy):
+        for j in range(i, dim_xy):
+            if block_diagonal and (i < dim_x) != (j < dim_x):
+                continue
+            E = np.zeros((dim_xy, dim_xy))
+            E[i, j] = E[j, i] = 1.0
+            P = solve_discrete_lyapunov(A, E)
+            lags = []
+            for _ in range(2 * dim_xy + 1):
+                lags.append(P[dim_x:, dim_x:].ravel())
+                P = A @ P
+            columns.append(np.concatenate(lags))
+    M = np.array(columns)
+    # One row per parameter: give them the same size, so that a small noise still counts.
+    size = np.linalg.norm(M, axis=1, keepdims=True)
+    sv = np.linalg.svd(M / np.where(size > 1e-14 * size.max(), size, np.inf), compute_uv=False)
+    return int((sv > 1e-9 * sv[0]).sum()), len(columns)
 
 
 def estimate_noise_em(
@@ -277,6 +310,14 @@ def estimate_noise_em(
     if block_diagonal:
         Q[:dim_x, dim_x:] = 0.0
         Q[dim_x:, :dim_x] = 0.0
+
+    rank, n_free = _identifiable_noise_rank(A, Q, dim_x, block_diagonal)
+    if rank < n_free:
+        logger.warning(
+            "estimate_noise_em: Y fixes only %d of the %d free parameters of Q. The likelihood is flat "
+            "along the others, so the result depends on Q_init.%s",
+            rank, n_free, "" if block_diagonal else " See block_diagonal=True.",
+        )
 
     loglik: list[float] = []
     converged = False

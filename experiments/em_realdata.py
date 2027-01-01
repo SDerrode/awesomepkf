@@ -7,12 +7,20 @@ les DEUX composantes sont observées, on ajuste le VAR(1) pairwise
     Z_{n+1} = A Z_n + w,  w ~ N(0, S),  Z=(X,Y),  A=[[Axx,Axy],[Ayx,Ayy]],
 et on teste H0: Axy = 0 (Y ne pilote pas X au lag 1), avec S LIBRE dans les deux
 modèles — de sorte que la corrélation de bruit contemporaine R_xy = S_xy ne puisse
-pas se faire passer pour une rétroaction (garde-fou). Le null est calibré par
-surrogates à PHASE RANDOMISÉE (phase_randomize ci-dessous : préservent le spectre et
-donc l'autocovariance, mais détruisent le couplage retardé — et aussi la non-linéarité
-et les queues lourdes), les asymptotiques chi2 étant fragiles sur du réel. On teste les
-deux directions (inversion X<->Y). [NB : le bootstrap par blocs plus bas ne sert qu'aux
-IC des coefficients appris, pas à la calibration du null.]
+pas se faire passer pour une rétroaction (garde-fou). On teste les deux directions
+(inversion X<->Y). [NB : le bootstrap par blocs plus bas ne sert qu'aux IC des
+coefficients appris, pas à la calibration du null.]
+
+Quatre p-valeurs :
+  * p_lags : test de Granger (chi2) sur TOUS les retards d'un VAR d'ordre BIC + 1 ; c'est
+             lui qui donne le verdict. Un test au seul retard 1 rejette à tort quand l'ordre
+             vrai est plus grand : 49 à 61 % de fausses alarmes sur des VAR(2) ajustés au
+             chémostat (2000 tirages), 16 à 30 % à l'ordre BIC, souvent trop petit, et 4 à 6 % à
+             l'ordre BIC + 1 ;
+  * p_chi2 : Lambda au retard 1, loi chi2_1 ; bon niveau sous H0 si le VAR(1) est juste ;
+  * p_boot : idem, bootstrap paramétrique sous le VAR(1) contraint ;
+  * p_surr : idem, surrogates à PHASE RANDOMISÉE (spectre du pilote préservé, couplage
+             détruit) ; test prudent : 2,5 à 4 % de fausses alarmes si le VAR(1) est juste.
 
 Systèmes :
   * Chémostat algue-rotifère (Lotka-Volterra, prédateur-proie) -> rétroaction attendue
@@ -25,7 +33,7 @@ Systèmes :
 Volet apprentissage : sur le chémostat, coefficients couple (Axy, Ayy) + IC bootstrap,
 et MSE one-step-ahead hors-échantillon du modèle couple vs l'ablation classique (Axy=0).
 
-Sortie : ``em_realdata.png``.  Usage : python generate_em_realdata.py [--B 500]
+Sortie : ``figures/em_realdata.pdf``.  Usage : python experiments/em_realdata.py [--B 500]
 """
 from __future__ import annotations
 
@@ -163,13 +171,28 @@ def var_order_bic(Z, pmax=8):
     return best[1]
 
 
+def granger_lrt(Z, p):
+    """LRT de « aucun des p retards de Y n'entre dans l'équation de X », VAR(p), S libre.
+
+    L'équation de Y sachant X est libre dans les deux modèles, donc le rapport ne dépend
+    que des résidus de l'équation de X. Loi chi2_p sous H0 ; à p = 1, c'est ``lrt``."""
+    T = len(Z)
+    x = Z[p:, 0]
+    own, other = (np.column_stack([Z[p - 1 - k:T - 1 - k, c] for k in range(p)]) for c in (0, 1))
+
+    def rss(G):
+        e = x - G @ np.linalg.lstsq(G, x, rcond=None)[0]
+        return e @ e
+
+    return float(len(x) * np.log(rss(own) / rss(np.column_stack([own, other]))))
+
+
 def detect(Z, B, seed):
-    """Test surrogate de H0: Y ne pilote pas X (Axy=0). Le null est obtenu en
-    randomisant la PHASE du pilote Y (col.1) — spectre/autocov préservés, couplage
-    croisé détruit —, X (col.0) inchangé. p_surr = P(Lambda_surr >= Lambda_obs).
-    Sans modèle : robuste à la mauvaise spécification VAR(1) et à la non-normalité,
-    contrairement à l'asymptotique chi2 (qui sur-rejette ici). Retourne aussi p_chi2
-    en référence, et la distribution surrogate."""
+    """Tests de H0: Y ne pilote pas X (Axy=0) au retard 1. Surrogates : on randomise la
+    PHASE du pilote Y (col.1) — spectre/autocov préservés, couplage croisé détruit —, X
+    (col.0) inchangé, et p_surr = P(Lambda_surr >= Lambda_obs). Ces tests supposent un
+    VAR(1) : voir ``granger_lrt`` pour un ordre plus grand. Retourne aussi p_chi2, p_boot et la
+    distribution surrogate."""
     stat = lrt(Z)[0]
     rng = np.random.default_rng(seed)
     X, Y = Z[:, 0], Z[:, 1]
@@ -304,12 +327,15 @@ def main(B=500, seed=1):
          np.column_stack([algae, np.roll(rot, len(rot) // 2)])),
     ]
     rows, chemo_stat, chemo_nulls = [], None, None
-    print(f"{'test':32s} {'N':>5s} {'Lambda':>9s} {'p_boot':>8s} {'p_surr':>8s} {'surr_q95':>9s}  verdict")
+    print(f"{'test':32s} {'N':>5s} {'Lambda':>9s} {'p_chi2':>8s} {'p_boot':>8s} {'p_surr':>8s} {'surr_q95':>9s}"
+          f" {'order':>5s} {'p_lags':>8s}  verdict")
     for i, (lab, Z) in enumerate(tests):
-        stat, ps, _pc, nulls, pb, q95 = detect(Z, B=B, seed=seed + i)
+        stat, ps, pc, nulls, pb, q95 = detect(Z, B=B, seed=seed + i)
+        order = var_order_bic(Z) + 1
+        p_lags = float(chi2.sf(granger_lrt(Z, order), order))
         rows.append((lab, len(Z), stat, pb, ps, q95))
-        v = "REJECT" if ps < 0.05 else "keep"
-        print(f"{lab:32s} {len(Z):5d} {stat:9.2f} {pb:8.3f} {ps:8.3f} {q95:9.2f}  {v}")
+        v = "REJECT" if p_lags < 0.05 else "keep"
+        print(f"{lab:32s} {len(Z):5d} {stat:9.2f} {pc:8.3f} {pb:8.3f} {ps:8.3f} {q95:9.2f} {order:5d} {p_lags:8.3f}  {v}")
         if lab.startswith("chemostat: rotif"):
             chemo_stat, chemo_nulls = stat, nulls
 

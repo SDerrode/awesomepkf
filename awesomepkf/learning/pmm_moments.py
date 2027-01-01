@@ -239,9 +239,16 @@ def _extract_xy(
     data: pd.DataFrame | np.ndarray, x_col: int | str, y_col: int | str
 ) -> np.ndarray:
     if isinstance(data, pd.DataFrame):
-        x = data[x_col] if isinstance(x_col, str) else data.iloc[:, x_col]
-        y = data[y_col] if isinstance(y_col, str) else data.iloc[:, y_col]
-        return np.column_stack([x.to_numpy(dtype=float), y.to_numpy(dtype=float)])
+        out = []
+        for col in (x_col, y_col):
+            try:
+                series = data[col] if isinstance(col, str) else data.iloc[:, col]
+                out.append(series.to_numpy(dtype=float))
+            except (KeyError, IndexError, ValueError, TypeError) as exc:
+                raise ParamError(
+                    f"Column {col!r} is missing or not numeric. Columns of the data: {list(data.columns)}."
+                ) from exc
+        return np.column_stack(out)
     if isinstance(data, np.ndarray):
         if data.ndim != 2 or data.shape[1] < 2:
             raise ParamError(

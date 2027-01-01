@@ -18,14 +18,14 @@ structure from a model that ignores it.
 
 Identifiability (why the *Y*-column and not the *X*-column)
 -----------------------------------------------------------
-The latent state carries a gauge freedom: ``X_n -> T X_n`` (``T`` invertible), with
-``(A, Q)`` transformed accordingly, leaves the law of ``y_{1:N}`` unchanged. The
-observation memory ``A_yy`` couples **observed** coordinates and is gauge-invariant,
-hence fully identifiable; the back-action ``A_xy`` is identifiable only up to the
-gauge — pinned here by holding ``A_xx`` and ``Q`` fixed. Empirically ``A_yy`` is
-recovered more tightly than ``A_xy`` (the latent-mediated block). Learning the
-*X*-column (``A_xx``, ``A_yx``) instead would re-open the gauge; see the
-identifiability discussion in :mod:`awesomepkf.learning.em_partial_noise`.
+The latent state carries a gauge freedom: ``X_n -> T X_n + K Y_n`` (``T`` invertible),
+with ``(A, Q)`` transformed accordingly, leaves the law of ``y_{1:N}`` unchanged. The
+term ``K`` changes ``A_yy`` as well as ``A_xy``, so neither block is identifiable from
+``y`` alone; both are pinned here by holding ``A_xx``, ``A_yx`` and ``Q`` fixed, when
+``(A_xx, A_yx)`` is observable. Empirically ``A_yy`` is recovered more tightly than
+``A_xy`` (the latent-mediated block). Learning the *X*-column (``A_xx``, ``A_yx``)
+instead would re-open the gauge; see the identifiability discussion in
+:mod:`awesomepkf.learning.em_partial_noise`.
 
 Model
 -----
@@ -124,8 +124,9 @@ class EMDynamicsResult:
     A_yy : numpy.ndarray
         Estimated observation-memory block, shape ``(dim_y, dim_y)``.
     loglik : list[float]
-        Observed-data log-likelihood at each iteration (``loglik[t]`` uses the
-        blocks of iteration ``t``); monotone non-decreasing if EM behaves.
+        Observed-data log-likelihood at each iteration, computed **before** its M-step:
+        the returned blocks are one step ahead of ``loglik[-1]``. Monotone non-decreasing
+        if EM behaves.
     n_iter : int
         Number of EM iterations performed.
     converged : bool

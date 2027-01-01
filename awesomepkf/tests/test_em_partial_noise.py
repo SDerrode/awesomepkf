@@ -1,16 +1,15 @@
 """Tests for the partial EM noise estimator (awesomepkf.learning.em_partial_noise).
 
-With ``A`` fixed, the *full* joint ``Q`` is only **weakly** identified through the
-hidden state — the cross-noise ``Q_xy`` sits on a near-flat likelihood ridge and
-is recovered very slowly in ``N`` (see the module docstring). So we test two
-regimes separately:
+With ``A`` fixed, the *full* joint ``Q`` is **not** identified from ``Y``: the
+likelihood is flat along some directions (see the module docstring). So we test
+two regimes separately:
 
 * ``block_diagonal=True`` — the sub-model ``Q_xy = 0``, identified for the
   dimensions tested here (not for all: see the module docstring):
   ``Q_xx`` and ``Q_yy`` recover cleanly at modest ``N`` → tight recovery test.
 * full joint ``Q`` — correctness is asserted via the **likelihood** (monotone
   increase, and the EM reaches a ``Q`` at least as likely as the truth), *not*
-  tight recovery (which is unrealistic at finite ``N``).
+  tight recovery (which is impossible).
 """
 
 from __future__ import annotations
@@ -119,3 +118,48 @@ def test_default_init_is_the_effective_noise():
     explicit = estimate_noise_em(p, sim, Q_init=Q_true, max_iter=1)
     assert default.loglik[0] == pytest.approx(explicit.loglik[0], rel=1e-12)
     np.testing.assert_allclose(default.Q, explicit.Q, rtol=1e-12)
+
+
+@pytest.mark.parametrize(("dx", "dy", "block_diagonal", "expected"), [
+    (1, 1, False, (2, 3)), (2, 1, False, (3, 6)), (2, 2, False, (7, 10)),
+    (1, 1, True, (2, 2)), (2, 2, True, (6, 6)), (2, 1, True, (3, 4)), (3, 1, True, (4, 7)),
+])
+def test_number_of_noise_parameters_that_y_fixes(dx, dy, block_diagonal, expected):
+    """Full Q: dx*dy + dy(dy+1)/2 whatever A. The rank does not depend on the units."""
+    from awesomepkf.learning.em_partial_noise import _identifiable_noise_rank
+
+    rng = np.random.default_rng(3)
+    A = rng.normal(size=(dx + dy, dx + dy))
+    A *= 0.8 / np.abs(np.linalg.eigvals(A)).max()
+    Q = np.eye(dx + dy)
+    assert _identifiable_noise_rank(A, Q, dx, block_diagonal) == expected
+    u = 10.0 ** np.arange(0, 3 * (dx + dy), 3)
+    assert _identifiable_noise_rank(A * u[:, None] / u, Q * np.outer(u, u), dx, block_diagonal) == expected
+
+
+def test_warns_when_the_noise_is_not_identified(caplog):
+    param = _make_param(np.diag([0.1, 0.2]))
+    data = Linear_PKF(param, sKey=0).simulate_N_data(50)
+    estimate_noise_em(param, data, block_diagonal=True, max_iter=1)
+    assert not caplog.records
+    estimate_noise_em(param, data, max_iter=1)
+    assert "2 of the 3 free parameters" in caplog.text
+
+
+def test_noise_rank_on_the_unit_circle_and_with_a_small_state_noise():
+    """Undamped oscillators (radius 1 up to rounding) stopped on a LinAlgError; a random walk was not checked; a
+    state noise much smaller than the observation noise gave a rank that is too low."""
+    from awesomepkf.learning.em_partial_noise import _identifiable_noise_rank
+
+    for w in np.linspace(0.01, 3.1, 300):
+        A = np.zeros((4, 4))
+        A[:2, :2] = A[2:, :2] = [[np.cos(w), np.sin(w)], [-np.sin(w), np.cos(w)]]
+        assert _identifiable_noise_rank(A, np.eye(4), 2, True) == (6, 6)
+    walk = np.array([[1.0, 0.0], [1.0, 0.0]])
+    assert _identifiable_noise_rank(walk, np.eye(2), 1, False) == (2, 3)
+    assert _identifiable_noise_rank(walk, np.eye(2), 1, True) == (2, 2)
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        A = rng.normal(size=(4, 4))
+        A *= 0.8 / np.abs(np.linalg.eigvals(A)).max()
+        assert _identifiable_noise_rank(A, np.diag([1e-6, 1e-6, 1.0, 1.0]), 2, True) == (6, 6)

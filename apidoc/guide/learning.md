@@ -48,18 +48,20 @@ result.converged  # bool
 ```
 
 !!! note "Identifiability"
-    The cross-noise block \(Q^{xy}\) lies on a near-flat likelihood ridge: its EM estimate tracks
-    the initialisation rather than the truth as \(N\) grows. The \(X\) and \(Y\) blocks are well
-    identified, so `block_diagonal=True` (fit with \(Q^{xy} = 0\)) recovers cleanly at modest \(N\).
+    \(Y\) alone never fixes the full \(Q\): the likelihood is flat along \(d_x(d_x+1)/2\) directions, and
+    the estimate depends on `Q_init`. With `block_diagonal=True` (fit with \(Q^{xy} = 0\)), \(Q\) is
+    recovered when \(Y\) is large enough for \(X\), e.g. \((d_x, d_y)\) = (1, 1), (1, 2) or (2, 2), but not
+    (2, 1) or (3, 1). `estimate_noise_em` counts the parameters that \(Y\) fixes and warns when some are not.
 
 ## Partial EM for the couple dynamics, and the back-action test
 
 Dually, `estimate_dynamics_em` holds \(A^{xx}\), \(A^{yx}\) and \(Q\) fixed and learns the two
 blocks that define a *couple* — the back-action \(A^{xy}\) (\(Y \to X\)) and the observation
 memory \(A^{yy}\) (\(Y \to Y\)), both zero in a classical model — starting from the classical
-initialisation \(A^{xy} = A^{yy} = 0\). \(A^{yy}\) couples observed coordinates and is fully
-identifiable; \(A^{xy}\) is identifiable only up to the latent gauge, so \(A^{yy}\) recovers
-more tightly.
+initialisation \(A^{xy} = A^{yy} = 0\). Neither block is identifiable from \(y\) alone:
+the change of state \(X \to TX + KY\) leaves the law of \(y\) unchanged and modifies both. Holding
+\(A^{xx}\), \(A^{yx}\) and \(Q\) fixed pins them when \((A^{xx}, A^{yx})\) is observable. In practice
+\(A^{yy}\) is recovered more tightly than \(A^{xy}\), which acts only through the latent state.
 
 Whether back-action is present at all is a hypothesis test: `back_action_lrt` fits \(A^{xy}\)
 free against \(A^{xy} = 0\) (with \(A^{yy}\) a free nuisance in both) and returns the

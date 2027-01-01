@@ -73,7 +73,9 @@ _AVAILABLE_OPTIONS = tuple(_OPTION_CONFIG)
 # ---------------------------------------------------------------------------
 
 
-def add_arguments(parser: argparse.ArgumentParser, list_options: list[str]) -> None:
+def add_arguments(
+    parser: argparse.ArgumentParser, list_options: list[str], *, output_options: bool = True,
+) -> None:
     """
     Add arguments to an ``ArgumentParser``.
 
@@ -83,6 +85,8 @@ def add_arguments(parser: argparse.ArgumentParser, list_options: list[str]) -> N
         The parser to enrich.
     list_options : list[str]
         Names of the optional options to add (keys of ``_OPTION_CONFIG``).
+    output_options : bool, optional
+        Also add ``--plot`` and ``--save-history`` (default ``True``).
 
     Raises
     ------
@@ -98,16 +102,17 @@ def add_arguments(parser: argparse.ArgumentParser, list_options: list[str]) -> N
         default=0,
         help="Verbosity level (0=silent, 2=maximum, default=0)",
     )
-    parser.add_argument(
-        "--plot",
-        action="store_true",
-        help="Save the plots to disk (default: False)",  # FIX: was "True if not specified" → inverted
-    )
-    parser.add_argument(
-        "--save-history",
-        action="store_true",
-        help="Save the parameter trace to disk (default: False)",
-    )
+    if output_options:
+        parser.add_argument(
+            "--plot",
+            action="store_true",
+            help="Save the plots to disk (default: False)",
+        )
+        parser.add_argument(
+            "--save-history",
+            action="store_true",
+            help="Save the parameter trace to disk (default: False)",
+        )
 
     # --- Configurable optional options ---
     for opt in list_options:

@@ -197,6 +197,7 @@ def make_figure(res):
     ax.grid(alpha=0.3)
     fig.tight_layout()
     out = Path(__file__).resolve().parents[1] / "figures" / "backaction_poles_classC"
+    out.parent.mkdir(exist_ok=True)
     fig.savefig(str(out) + ".pdf")
     fig.savefig(str(out) + ".png", dpi=200)
     print(f"saved {out}.pdf/.png")

@@ -48,6 +48,7 @@ def parse_arguments():
             "data-filename",
             "without-x",
         ],
+        output_options=False,   # the simulator only writes its data file
     )
 
     args = parser.parse_args()

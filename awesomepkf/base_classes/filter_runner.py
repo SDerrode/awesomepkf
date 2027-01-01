@@ -149,7 +149,8 @@ class FilterRunner(BaseRunner):
         )
 
         if mode == "from_file":
-            kind = "Linear" if self.spec.is_linear else "NonLinear"
+            # The simulator names the file after the kind of the model, whatever the filter.
+            kind = "Linear" if isinstance(self.param, ParamLinear) else "NonLinear"
             path = Path(data_filename) if data_filename else None
             # A path that exists as given (absolute or relative to the current
             # directory) wins; otherwise the name is looked up in the data folder.
@@ -176,9 +177,10 @@ class FilterRunner(BaseRunner):
 
     def _build_filter(self):
         kwargs = {"param": self.param, "sKey": self.sKey, "verbose": self.verbose}
+        # Not given: the filter takes its own default.
         if "sigmaSet" in self.spec.requires:
-            kwargs["sigmaSet"] = self.sigmaSet
-        if "n_particles" in self.spec.requires:
+            kwargs["sigmaSet"] = self.sigmaSet or "wan2000"
+        if "n_particles" in self.spec.requires and self.n_particles is not None:
             kwargs["n_particles"] = self.n_particles
         return self.spec.filter_class(**kwargs)
 

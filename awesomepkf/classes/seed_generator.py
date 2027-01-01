@@ -39,13 +39,13 @@ class SeedGenerator:
         ParamError
             If ``verbose`` does not belong to ``{0, 1, 2}``.
         ParamError
-            If ``seed_key`` is provided but is not an integer.
+            If ``seed_key`` is provided but is not an integer >= 0.
         """
         if __debug__:
             if verbose not in [0, 1, 2]:
                 raise ParamError("verbose must be 0, 1 or 2")
-            if seed_key is not None and not isinstance(seed_key, int):
-                raise ParamError("seed_key must be None or an integer")
+            if seed_key is not None and not (isinstance(seed_key, int) and seed_key >= 0):
+                raise ParamError(f"seed_key must be None or an integer >= 0, got {seed_key!r}.")
 
         self._lock: threading.Lock = threading.Lock()
         self.verbose: int = verbose
