@@ -31,9 +31,13 @@ ridge (bounded only by the PSD constraint on ``Q``). Verified numerically:
   **initialisation**, not the data, and does not approach the truth as ``N``
   grows.
 
-The X- and Y-noise *blocks* remain well identified. Pass ``block_diagonal=True``
-to estimate the well-conditioned block-diagonal sub-model (``Q_xy = 0``), which
-recovers cleanly at modest ``N``.
+The X- and Y-noise blocks move along that ridge too, so in the full model they
+depend on the initialisation as well. Pass ``block_diagonal=True`` to estimate
+the block-diagonal sub-model (``Q_xy = 0``). It is identified, and recovers
+cleanly at modest ``N``, for ``(dim_x, dim_y)`` = (1, 1), (1, 2) and (2, 2), but
+**not** when ``Y`` is too small for ``X``, e.g. (2, 1), (3, 1), (3, 2) or (4, 2):
+``Q_xx`` then has more free parameters than the autocovariance of ``Y`` can fix,
+and the result depends on ``Q_init``.
 
 Model
 -----
@@ -200,12 +204,12 @@ def estimate_noise_em(
         covariance ``param.B @ param.mQ @ param.B.T``.
     block_diagonal : bool, optional
         If ``True``, constrain ``Q`` to be block-diagonal (``Q_xy = 0``): only
-        the X-noise and Y-noise blocks are estimated. This is the
-        **well-identified** sub-problem. In the full joint ``Q`` the cross-noise
-        ``Q_xy`` is effectively non-identified from the hidden state (a near-flat
-        likelihood ridge; the EM endpoint tracks the initial ``Q`` rather than
-        converging to the truth), whereas the block-diagonal blocks recover
-        cleanly at modest ``N``. Defaults to ``False``.
+        the X-noise and Y-noise blocks are estimated. The full joint ``Q`` is
+        effectively non-identified from the hidden state (a near-flat likelihood
+        ridge; the EM endpoint tracks the initial ``Q`` rather than converging to
+        the truth). The block-diagonal ``Q`` is identified when ``dim_y`` is large
+        enough for ``dim_x`` (e.g. (1, 1) and (2, 2), but not (2, 1) or (3, 1);
+        see the module docstring). Defaults to ``False``.
     max_iter : int
         Maximum number of EM iterations.
     tol : float
@@ -234,9 +238,10 @@ def estimate_noise_em(
     Observability (``A`` fixed + X reconstructible from Y, e.g. ``A_yx != 0`` in
     the scalar case) is *necessary*: with ``A_yx = 0`` the likelihood is flat in
     ``Q_xx``. It is not *sufficient* for the full joint ``Q`` — even when
-    observable, the cross-noise ``Q_xy`` direction is only weakly identified (a
-    near-flat ridge). Use ``block_diagonal=True`` for the well-conditioned
-    sub-model. See the module docstring for the full identifiability discussion.
+    observable, a ``Q_xy``-dominated direction is only weakly identified (a
+    near-flat ridge). ``block_diagonal=True`` removes that direction, but does not
+    identify ``Q_xx`` when ``dim_y`` is too small for ``dim_x``.
+    See the module docstring for the full identifiability discussion.
     """
     records = list(data)
     if len(records) < 2:

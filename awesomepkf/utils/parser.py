@@ -101,7 +101,7 @@ def add_arguments(parser: argparse.ArgumentParser, list_options: list[str]) -> N
     parser.add_argument(
         "--plot",
         action="store_true",
-        help="Display and save signals to disk (default: False)",  # FIX: was "True if not specified" → inverted
+        help="Save the plots to disk (default: False)",  # FIX: was "True if not specified" → inverted
     )
     parser.add_argument(
         "--save-history",

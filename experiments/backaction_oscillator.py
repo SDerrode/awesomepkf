@@ -1,8 +1,14 @@
 """Out-of-class oscillator experiment (paper Fig. 8): back-action buys complex-pole
 approximation power. TRUE system is 3rd-order (out of BOTH 2-D VAR(1) classes): a damped
 oscillator (position y observed, velocity x latent) with AR(1) correlated forcing. We fit,
-by exact y-marginal MLE, four nested 2-D pairwise VAR(1) models and compare recovered poles
+by exact y-marginal MLE, four 2-D pairwise VAR(1) models and compare recovered poles
 + held-out 1-step y-prediction, over many realizations (mean +/- s.e., paired DM test).
+
+'Axy_only' and 'couple' give the same laws of y: the change of latent variable
+x' = x - (Qxy/Qyy) y removes R^xy. Their best likelihoods are therefore equal, and a lower
+'Axy_only' gain only shows that its 3-start Nelder-Mead stopped before the maximum: do not read
+it as a split of the gain between R^xy and A^xy.
+
 Self-contained. Prints stats; --fig writes backaction_poles.pdf."""
 from pathlib import Path
 

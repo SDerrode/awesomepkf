@@ -30,7 +30,7 @@ class SeedGenerator:
         Parameters
         ----------
         seed_key : int | None
-            Initial seed (any integer, positive or negative). If None, a strong seed is generated via secrets.
+            Initial seed (integer >= 0). If None, a strong seed is generated via secrets.
         verbose : int
             Verbosity level (0, 1 or 2).
 
@@ -80,7 +80,8 @@ class SeedGenerator:
         Returns
         -------
         int
-            A new derived seed, useful for traceability.
+            The root seed (entropy). It is the same at every call: it does not
+            identify the spawned sub-sequence.
         """
         with self._lock:
             new_seq: np.random.SeedSequence = self._seed_seq.spawn(1)[0]

@@ -7,7 +7,8 @@ Filters:
     Linear_PKF      — Linear Pairwise Kalman Filter
     NonLinear_EPKF  — Extended Pairwise Kalman Filter
     NonLinear_UPKF  — Unscented Pairwise Kalman Filter
-    NonLinear_UKF   — Unscented Kalman Filter (adapted for pairwise models)
+    NonLinear_UKF   — Unscented Kalman Filter (classic and augmented models; a pairwise
+                      model raises FilterError, use its *_augmented version)
     NonLinear_PPF   — Pairwise Particle Filter
     NonLinear_PF    — Bootstrap Particle Filter
 

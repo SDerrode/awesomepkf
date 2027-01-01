@@ -229,7 +229,7 @@ class BaseModelNonLinear:
             "alpha": self.alpha,  # for UPKF
             "beta": self.beta,  # for UPKF
             "kappa": self.kappa,  # for UPKF
-            "lambda_": self.lambda_,  # for UPKF
+            "lambda_": self.lambda_,  # not read by any filter: each sigma set computes its own
             "mQ": self.mQ,
             "mz0": self.mz0,
             "Pz0": self.Pz0,

@@ -69,7 +69,7 @@ class ParamError(PKFError):
     """
     Invalid parameter supplied to a project class or method.
 
-    Raised for example if ``sKey`` is not a strictly positive integer,
+    Raised for example if ``N`` is not a strictly positive integer,
     or if ``verbose`` does not belong to ``{0, 1, 2}``.
     """
 

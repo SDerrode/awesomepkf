@@ -21,10 +21,12 @@ class Model_x1_y1_multiplicative(BaseModelGxGy):
         Bn = dg/dn = [ 1          0         ]
                      [ 0     (1 + x^2)      ]
 
-    This model is designed to reveal the difference between UPKF and UKF with
-    augmented state: the UKF linearises Bn at the estimated state (EKF-style
-    correction to P^yy), whereas the UPKF propagates the observation noise
-    through g^y via sigma points, capturing the nonlinear x-dependence exactly.
+    On this model the UPKF and the augmented UKF both draw sigma points on the
+    state and the noise, and give the same estimates (to about 1e-7 with
+    wan2000). With a 2n+1 or 2n set (wan2000, cpkf) no point moves x and the noise
+    together, so the noise part of P^yy is q_y (1 + xhat^2)^2, the same value as
+    the EPKF. A degree-5 set (lerner2002, ito2000) also gets the terms that
+    depend on P^xx.
     """
 
     def __init__(self, q_y: float = 0.10):

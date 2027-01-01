@@ -113,15 +113,15 @@ Runtimes measured on a laptop from a clone (`pip install -e .`, Python 3.14).
 
 | Script | Key numbers you should see |
 |---|---|
-| `bench_smoothers.py` | all six **O(N)** (slopes 0.99–1.01), within **~24 %** in runtime (RTS fastest, 2F slowest); peak memory MBF ~33 MB (lightest) to DWY ~60 MB |
-| `classical_vs_couple.py` | at ρ=1: best-fit classical MSE **+77 %**, naive ablation **+138 %**; pairwise NEES ≈ 0.99, refit ≈ 0.87 |
+| `bench_smoothers.py` | all six **O(N)** (slopes 0.99–1.01), 2F slowest in runtime (about **1.5×** RTS since 2.19.0, which made the shared forward filter faster; **~24 %** above it before), RTS, BF and MBF close to each other; peak memory MBF ~33 MB (lightest) to DWY ~60 MB |
+| `classical_vs_couple.py` | at ρ=1: complete-data likelihood (KL) fit of the classical model, MSE **+77 %** (not the smallest error of its class: see `classical_vs_pairwise_exact.py`), naive ablation **+138 %**; pairwise NEES ≈ 0.99, refit ≈ 0.87 |
 | `classical_vs_couple_multi.py` | at ρ=1, ΔMSE(refit) in **37–123 %** across (p,q) and noise (ablated up to **277 %**; x2y1 ×4: 70 %/160 %, NEES abl. 2.38); couple stays calibrated |
 | `em_identification.py` | `A^xy = 0.395 ± 0.041`, `A^yy = 0.403 ± 0.022` (true 0.4/0.4); monotone log-likelihood |
 | `em_lrt.py` | empirical size **0.037** at α=0.05, mean Λ ≈ 0.985 (χ²₁ mean 1); power rising to **1.0** by A^xy=0.45; predicted χ²₁(λ) curve overlays the empirical power |
 | `em_realdata.py` | chemostat Λ **70.6/102.1**, S&P **95.2/280.5**, wind **3.3 (keep) / 13.6**, negative control (circularly shifted driver) **0.74 (keep)**; learned A^xy CI ≈ **[−0.54, −0.32]**, held-out **+10.3 %** vs classical (Clark–West t=2.90, p=0.002; plain DM is *not* significant) |
 | `lrt_vector.py` | exact (directly maximised) Λ: x2y2 (q=p=2) mean ≈ 3.8 (dof pq=4), size ≈ 0.04 — tracks χ²₄; x2y1 (q=1<p, observable but ill-conditioned) mean ≈ 2.0, size ≈ 0.05 — tracks χ²₂. The EM-only column (x2y1) has mean ≈ 1, size ≈ 0.01: EM stops before the maximum along the weak direction |
 | `backaction_oscillator.py` | out-of-class oscillator: pairwise lowers held-out error **~35 %** (Diebold–Mariano p<1e-20), complex poles in **40/40** runs vs classical real **0/40**; in-class control (A^xy=0 truth): **≈0 %** (n.s.) |
-| `backaction_tradeoff.py` | LRT power saturates by A^xy≈0.4; the classical state-MSE penalty keeps rising to ~20 % (testability ≠ estimability) |
+| `backaction_tradeoff.py` | LRT power saturates by A^xy≈0.4; the classical state-MSE penalty keeps rising, to **7.0 %** at A^xy=0.5 (testability ≠ estimability) |
 | `petetin_kl_comparison.py` | Petetin Eq.(71) rises to **0.47** at R/Q=20 while the paper's KL_rate ≡ **0** on their A^yx=0 couple; KL_rate climbs **0→0.46** as A^yx opens a y-footprint |
 | `rmse_vs_lrt.py` | H0 size: naive in-sample **1.00**, held-out **0.32**, DM **0.02**, LRT **0.04** (only DM/LRT calibrated); identity Λ≈N·log(MSE0/MSE1) corr **0.997** |
 | `discriminating_models.py` | under noise starvation cond(P)→**5.9e9** (RTS), cond(Σ)→**3.3e7** (2F/DWY), cond(S)≡**1** (BF/MBF — but at q=1 that is a 1×1 tautology, not evidence), cond(R)≈1.5 (VAR); 2F/DWY smoothed-state error →**1.7e-6** (4.2e-7 before 2.16.0) while BF/MBF/VAR stay ≲**1e-12**. Block **R3** (p=q=2, where cond(S) is informative): cond(S) saturates near **8.7** while cond(P) reaches **1.2e7** at eps=1e-8. Before 2.16.0 the filter aborted there on a scale-dependent |det S_n| ≤ 1e-15 test, not on ill-conditioning (cond(S) ≈ 8.7) |

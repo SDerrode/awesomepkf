@@ -18,10 +18,10 @@ The name encodes the dimensions (`x2_y1`: `dim_x = 2`, `dim_y = 1`) and the kind
 - **pairwise** — the couple \(Z = (X, Y)\) is Markov: \(X_{n+1} = g_x(X_n, Y_n, V^x)\),
   \(Y_{n+1} = g_y(X_n, Y_n, V^y)\) (linear: `AQ_pairwise` from the transition \(A\), or
   `Sigma_pairwise` from the scalar \((a, b, c, d, e)\) parametrisation);
-- **augmented** — a classical model rewritten as an equivalent pairwise one on an augmented state.
+- **augmented** — a pairwise model rewritten as an equivalent classical one on the augmented state \([x; y]\).
 
-Noise covariances not set by a model are drawn once from a fixed seed, so the values below are
-reproducible. New linear models and simple nonlinear ones are one registry entry
+Noise covariances not set by a model are drawn once from a fixed seed. The equations show them
+with 4 significant digits; the exact values are in `model.mQ`. New linear models and simple nonlinear ones are one registry entry
 (`awesomepkf/models/linear/configs.py`, `awesomepkf/models/nonlinear/configs.py`);
 [tutorial 05](tutorials.md) adds a Lotka–Volterra model step by step.
 

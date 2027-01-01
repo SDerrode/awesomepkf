@@ -76,8 +76,8 @@ for instance:
 | `bench_smoothers.py` | Fig. 3 (time / memory of the six smoothers) | ~5 min |
 | `classical_vs_couple.py` | Fig. 4 | ~9 min |
 | `em_identification.py` | Fig. 5 (partial-EM recovery of \(A^{xy}\), \(A^{yy}\)) | ~40 min |
-| `em_lrt.py` | Fig. 6 (size and power of the back-action test) | ~1 min |
-| `em_realdata.py` | Fig. 7, Table V (real data) | ~2 min |
+| `em_lrt.py` | Fig. 6 (size and power of the back-action test) | ~6 min |
+| `em_realdata.py` | Fig. 7, Table V (real data) | < 1 min |
 
 The "one estimate" check (Table III, the six smoothers agree to round-off) is part of the package:
 

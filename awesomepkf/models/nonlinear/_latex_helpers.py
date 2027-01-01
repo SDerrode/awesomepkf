@@ -55,11 +55,11 @@ class _LatexBuilder:
 
     @staticmethod
     def _np_to_sp(M: np.ndarray) -> sp.Matrix:
-        """Convert a numpy matrix to a SymPy matrix with 2-decimal rounding."""
+        """Convert a numpy matrix to a SymPy matrix with 4 significant digits."""
         return sp.Matrix(
             M.shape[0],
             M.shape[1],
-            [sp.Float(round(float(v), 2)) for v in M.ravel()],
+            [sp.Float(float(v), 4) for v in M.ravel()],
         )
 
     @staticmethod

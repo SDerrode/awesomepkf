@@ -21,9 +21,9 @@ class Model_x1_y1_multiplicative_augmented(BaseModelFxHx):
     Observation (linear, noiseless):
         h(x_aug) = x_aug[1]   (= y)
 
-    The noise is NOT additive: the library's UKF (non-augmented: it evaluates
-    f(σ, 0) and adds Q) drops the factor (1 + x^2) on t[1] and underestimates
-    the predicted variance of y; it logs a warning on this model. The EPKF uses
+    The noise is NOT additive. The UKF detects this (``additive_noise = False``,
+    logged at INFO level) and runs the augmented UKF, with sigma points on
+    [x; noise], so the factor (1 + x^2) on t[1] is kept. The EPKF uses
     the exact noise Jacobian df/dt = diag(1, 1 + x^2) (first-order
     propagation of the multiplicative noise).
     """

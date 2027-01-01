@@ -5,19 +5,18 @@ Replaces the per-filter CLI scripts that all duplicated the same
 parse_arguments / try-except shell. Each ``run_<filter>.py`` now is a
 4-line wrapper that calls :func:`run` with its filter name.
 
-Direct usage::
+Usage, through the per-filter wrappers::
 
-    python -m awesomepkf.run_filter epkf --nonlinear-model-name model_x1_y1_pairwise --N 100
+    python -m awesomepkf.run_nonlinear_epkf --nonlinear-model-name model_x1_y1_pairwise --N 100
 
 You can also load a saved GUI session config (TOML) — the model name,
 sigma set, particle count, and parameter overrides are taken from the
 config; data-source flags (``--N``, ``--data-filename``) remain CLI-only::
 
-    python -m awesomepkf.run_filter --config foo.toml --N 1000
+    python -m awesomepkf.run_nonlinear_epkf --config foo.toml --N 1000
 
-Normally, you would invoke through the per-filter wrappers
-(``python -m awesomepkf.run_nonlinear_epkf``) or the entry-point scripts
-(``awesomepkf-epkf``).
+The entry-point scripts (``awesomepkf-epkf``, ...) are equivalent. This module
+itself is not a command: ``python -m awesomepkf.run_filter`` runs nothing.
 """
 
 import argparse

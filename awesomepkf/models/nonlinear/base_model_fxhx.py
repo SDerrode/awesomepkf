@@ -352,14 +352,14 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         """
         b = _LatexBuilder(self.dim_x, self.dim_y, self.mQ)
 
-        # f, A, H are all expressed in terms of x → use the same substitutions
+        # f and A are expressed in terms of x → use the same substitutions
         subs_x = {
             **b.sub_dict(list(self._sx), "x", bold=b.bold_x),
             **b.sub_dict(list(self._st), "t", bold=False, names=b.vx_names),
             **b.sub_dict(list(self._su), "u", bold=False, names=b.vy_names),
         }
 
-        # h is evaluated at y = f(x), so x-symbols in shx are renamed to y
+        # h is evaluated at y = f(x), so x-symbols in shx and H are renamed to y
         subs_y = {
             **b.sub_dict(list(self._sx), "y", bold=b.bold_y),
             **b.sub_dict(list(self._st), "t", bold=False, names=b.vx_names),
@@ -369,7 +369,7 @@ class BaseModelFxHx(BaseModelNonLinear, ABC):
         sfx_s = b.apply(self._sfx, subs_x)
         shx_s = b.apply(self._shx, subs_y)
         sA_s = b.apply(self._sA, subs_x)
-        sH_s = b.apply(self._sH, subs_x)
+        sH_s = b.apply(self._sH, subs_y)
 
         lines = [
             r"\begin{align}",

@@ -155,7 +155,7 @@ class PKF:
         param : ParamLinear | ParamNonLinear
             Object holding the model parameters.
         sKey : int, optional
-            Random seed for reproducibility, any integer (default ``None``).
+            Random seed for reproducibility, an integer >= 0 (default ``None``).
         verbose : int, optional
             Verbosity level: ``0`` = silent, ``1`` = warnings, ``2`` = debug
             (default ``0``).

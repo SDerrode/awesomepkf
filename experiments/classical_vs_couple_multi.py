@@ -4,7 +4,7 @@ Repeats the strong-coupling (rho=1) comparison of ``classical_vs_couple.py`` on
 several pairwise models -- varying the latent/observed dimensions (p,q) and the
 observation-noise level -- to show the couple advantage is not an artefact of the
 single scalar model of Sec. III. For each model we report, against ground truth and
-averaged over seeds: the smoothed-state MSE penalty of the best-fit classical model
+averaged over seeds: the smoothed-state MSE penalty of the likelihood (KL) fitted classical model
 (``refit``) and of the naive ablation (``ablated``) relative to the couple smoother,
 and the couple/refit NEES (calibrated = 1, normalised by dim X).
 
@@ -102,7 +102,7 @@ def _run(cfg: dict, qscale: float, seeds: int, N: int) -> dict:
     A1, Q1, dx, dy = _make(cfg, 1.0, qscale)             # true couple, rho=1
     A0, Q0, _, _ = _make(cfg, 0.0, qscale)               # ablated
     p_cpl, p_abl = _param(A1, Q1, dx, dy), _param(A0, Q0, dx, dy)
-    p_ref = _best_classical(A1, Q1, dx, dy)              # population-best classical
+    p_ref = _best_classical(A1, Q1, dx, dy)              # likelihood (KL) fit
     mc, ma, mr, nc, nr, na = ([] for _ in range(6))
     for s in range(seeds):
         data = Linear_PKF(p_cpl, sKey=s).simulate_N_data(N)

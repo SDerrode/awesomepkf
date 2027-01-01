@@ -5,7 +5,8 @@ hidden state — the cross-noise ``Q_xy`` sits on a near-flat likelihood ridge a
 is recovered very slowly in ``N`` (see the module docstring). So we test two
 regimes separately:
 
-* ``block_diagonal=True`` — the **well-identified** sub-model (``Q_xy = 0``):
+* ``block_diagonal=True`` — the sub-model ``Q_xy = 0``, identified for the
+  dimensions tested here (not for all: see the module docstring):
   ``Q_xx`` and ``Q_yy`` recover cleanly at modest ``N`` → tight recovery test.
 * full joint ``Q`` — correctness is asserted via the **likelihood** (monotone
   increase, and the EM reaches a ``Q`` at least as likely as the truth), *not*

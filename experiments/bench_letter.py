@@ -9,8 +9,9 @@ matrix (normalised Wishart) and unit variances; prior = stationary law.
 Run (from the letter directory):
   PYTHONPATH=/path/to/awesomePKF python -B experiments/bench_letter.py
 Output: experiments/bench_letter_results.json and a printed table (ms and ratio to RTS).
-Absolute times depend on the machine and on the library's per-step diagnostics; the ratios
-are what the letter quotes.
+Absolute times depend on the machine and on the library's per-step diagnostics. The ratios, which
+the letter quotes, depend on the library version too (they follow the number of Python calls per
+step): the letter's values are those of 2.16.4. Run it on a quiet machine.
 """
 import json
 import platform

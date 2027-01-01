@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+No numerical result changes.
+
+### Changed
+- `latex_model()`, and the model catalogue built from it, print the noise covariance `Q` with 4 significant
+  digits instead of 2 decimals. The old rounding changed entries by up to 100 % (small ones were printed
+  as 0), so a reader could not rebuild a model from its page. For classic and augmented models the Jacobian
+  of `h` is now written with the same symbol as `h`.
+
+### Documentation
+- Corrected statements that no longer matched the code: the UKF on non-additive noise (multiplicative
+  models, UKF docstrings), the models each filter accepts, the allowed seeds, `lambda_`, when the filters read
+  the model matrices, the identifiability of the noise EM with `block_diagonal=True`, the usage of
+  `run_filter`, and the text cells of tutorials 01-05 and 07 (PF and PPF proposals, Lerner weights, sigma-point
+  counts, Lotka-Volterra invariants, resampling).
+- `experiments/`: the classical "refit" is described as the likelihood (KL) fit, not as the best member of its
+  class; the back-action trade-off penalty is 7.0 % at A^xy = 0.5 (the README said ~20 %); run times of the
+  six smoothers since 2.19.0; what the spread of `em_observability.py` and the `Axy_only` row of
+  `backaction_oscillator.py` mean.
+
+### Tests
+- `test_oracles.py` checks the filters, smoothers, sigma-point sets, particle weights, EM steps and metrics
+  against independent computations (dense Gaussian conditioning, one step recomputed, hand values).
+
 ## [2.19.0] - 2026-12-12
 
 Results change for some models and metrics: see **Fixed** (Lotka-Volterra models, scoring of augmented

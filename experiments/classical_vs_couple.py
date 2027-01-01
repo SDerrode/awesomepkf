@@ -9,13 +9,13 @@ record:
   * classical (ablated): the same model with the couple-specific terms deleted
                          (``A^{xy}=0``, ``R^{xy}=0``) but the retained blocks frozen
                          at their true values -- isolates the Y->X channel;
-  * classical (refit)  : the *population-optimal* classical model, i.e. the best
-                         member of the classical class (``A^{xy}=0``, ``R^{xy}=0``)
-                         fitted to the true stationary moments of the pairwise
-                         process (closed-form constrained regression via the
-                         Lyapunov covariance). This is a best-case steelman: even
-                         with oracle knowledge of the process it cannot represent
-                         Y->X, so a residual gap survives.
+  * classical (refit)  : the best complete-data likelihood (KL) fit of the classical
+                         class (``A^{xy}=0``, ``R^{xy}=0``) to the true stationary
+                         moments of the pairwise process (closed-form constrained
+                         regression via the Lyapunov covariance). It measures the
+                         cost of a classical model fitted by that rule, not the
+                         cost of the class: other members have a smaller smoothing
+                         error (see ``classical_vs_pairwise_exact.py``).
 
 We sweep the coupling strength ``rho`` (scales both ``A^{xy}`` and ``R^{xy}``) and
 report, against ground truth, the smoothed-state MSE and the normalised estimation
@@ -59,7 +59,7 @@ def _param(A: np.ndarray, Q: np.ndarray) -> ParamLinear:
 
 
 def _best_classical_param(A: np.ndarray, Q: np.ndarray) -> ParamLinear:
-    """Population-optimal classical model (A^{xy}=0, R^{xy}=0) for the true couple.
+    """Complete-data likelihood (KL) fit of the classical class (A^{xy}=0, R^{xy}=0).
 
     Uses the stationary second moments of the true pairwise process: with
     ``Sig`` its Lyapunov covariance, ``M0=E[Z_nZ_n^T]=Sig`` and

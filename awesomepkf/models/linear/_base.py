@@ -60,7 +60,8 @@ class BaseModelLinear(DynamicsMixin, SymbolicMixin, PlottingMixin):
         #   Wan & Merwe (classic):   alpha=1e-3, beta=2.0, kappa=0.0
         #     → lambda_ ≈ -dim_x, Wm[0] = 1 − 1/alpha**2 ≈ -1e6
         #   Cubature (symmetric):    alpha=1.0,  beta=0.0, kappa=0.0
-        #     → lambda_ = 0, Wm[0] = Wc[0] = 0, other weights 1/(2 dim_x)
+        #     → lambda_ = 0, Wm[0] = Wc[0] = 0, other weights 1/(2 n),
+        #       n = dimension of the sigma points (2 dim_x + dim_y for the UPKF)
 
         self.lambda_ = self.alpha**2 * (self.dim_x + self.kappa) - self.dim_x
 

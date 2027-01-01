@@ -1,6 +1,6 @@
 """
 ####################################################################
-Unscented Kalman Filter (UKF) — nonlinear, additive noise
+Unscented Kalman Filter (UKF) — nonlinear, additive or not
 ####################################################################
 
 Differences compared to the UPKF:
@@ -9,7 +9,8 @@ Differences compared to the UPKF:
   - Two independent sigma-point sets:
       * ``sigma_pred_set``  (dim = dim_x) for the prediction step,
       * ``sigma_upd_set``   (dim = dim_x) for the update step.
-  - Q and R are injected in an **additive** fashion (non-augmented UKF).
+  - Q and R are **added** when the noise is additive; if not, the sigma points
+    are drawn on ``[x; noise]`` (augmented UKF, see ``additive_noise``).
   - Process and observation noises may be correlated at the same instant
     (``M = Cov(w_{n+1}, e_{n+1})``, off-diagonal block of ``mQ``): the update
     step then corrects ``P_xy`` and ``P_yy`` (see ``process_filter``).
@@ -45,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 class NonLinear_UKF(PKF):
     """
-    Nonlinear Unscented Kalman Filter (UKF) with additive noise.
+    Nonlinear Unscented Kalman Filter (UKF).
 
     Extends :class:`PKF` by implementing the standard UKF cycle:
 
@@ -54,6 +55,10 @@ class NonLinear_UKF(PKF):
     2. **Update** — sigma-points on the predicted state ``(x_pred, P_xx_pred)``,
        propagation through :meth:`_hx`, innovation covariance augmented by R,
        gain computation via :meth:`PKF._nextUpdating`.
+
+    This is the cycle for additive noise. When the noise is not additive
+    (``additive_noise`` is ``False``), the sigma points are drawn on
+    ``[x; noise]`` and Q, R are not added.
 
     Parameters
     ----------

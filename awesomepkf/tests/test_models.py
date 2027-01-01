@@ -1,10 +1,23 @@
 """Tests for linear and nonlinear model instantiation and structure."""
 
+import re
+
 import numpy as np
 import pytest
 
 from awesomepkf.models.linear import ModelFactoryLinear
 from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
+
+@pytest.mark.parametrize("factory, name", [
+    (f, n) for f in (ModelFactoryLinear, ModelFactoryNonLinear) for n in f.list_models()
+])
+def test_latex_model_prints_the_noise_covariance_used(factory, name):
+    """A reader must be able to rebuild the model: Q used to be rounded to 2 decimals."""
+    m = factory.create(name)
+    body = re.search(r"\\mathcal\{Q\} = (?:\\left\[)?\\begin\{\w+\}(.*?)\\end", m.latex_model(), re.S).group(1)
+    printed = np.array([[float(c.replace(" ", "")) for c in row.split("&")] for row in body.split(r"\\")])
+    np.testing.assert_allclose(printed, m.mQ, rtol=1e-3)
 
 
 class TestLinearModels:

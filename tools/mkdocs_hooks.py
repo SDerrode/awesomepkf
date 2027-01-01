@@ -31,7 +31,7 @@ _CATALOGUE_MARKER = "<!-- model-catalogue -->"
 
 def _kind(params: dict) -> str:
     if params.get("augmented"):
-        return "augmented (classical model rewritten as a pairwise one)"
+        return "augmented (pairwise model rewritten as a classical one on the state [x; y])"
     if params.get("pairwiseModel"):
         return "pairwise"
     return "classical (Markov in X alone)"

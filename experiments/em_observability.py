@@ -97,10 +97,10 @@ def _em(axx, data, iters, init=None):
 def main(Ns=(2000, 8000), iters=60, inits=6):
     """Init-spread of the EM fixed point, as a function of record length.
 
-    If the pair is identified, the y-marginal likelihood has a unique maximum and the
-    spread over random inits is a finite-sample effect: it must shrink as N grows.
-    If a direction is exactly flat, the spread is structural and does NOT shrink.
-    Sweeping N is what tells the two apart.
+    If the pair is identified, the y-marginal likelihood has a unique maximum: the spread
+    over random inits only measures how far EM still is from it, and shrinks as ``iters``
+    grows, not as N grows. If a direction is exactly flat, the spread is structural and does
+    NOT shrink. Raising ``--iters`` (60, 250, 1000) is what tells the two apart.
     """
     rng = np.random.default_rng(0)
     print(f"{'case':<13}{'N':>7}{'rank':>6}   "

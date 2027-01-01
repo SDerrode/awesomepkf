@@ -17,7 +17,9 @@ Generators (20 models per (generator, q), q = 1, 2, p = 2, 3 seeds per model):
       strictly-upper entries N(0, s^2), s ~ U[0.3, 1]), H Gaussian with column scales
       logU[0.5, 2], Q and Rv with random spectra and standard deviations ~ logU[0.5, 2].
 Regimes, mapped on the physical parameters:
-  D  broad prior: Pz0 = s I, s = 1 .. 1e10 (data from the stationary law);
+  D  broad prior: Pz0 = s I, s = 1 .. 1e10 (data from the stationary law). As in the pairwise
+     study, this prior makes y_0 independent of x_0: the first record is not a measurement of
+     x_0, unlike in a textbook model. The BF and MBF failures of this regime depend on it;
   S  vanishing state noise: Q -> eps Q, eps = 1 .. 1e-10;
   C  strongly correlated noise: Rv -> delta Rv, delta = 1e-1 .. 1e-10 (nearly noiseless
      measurements: the largest canonical correlation c between the X- and Y-noise channels

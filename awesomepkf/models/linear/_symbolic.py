@@ -91,13 +91,13 @@ class SymbolicMixin:
         Q_n = r"\mathcal{Q}"
 
         # ------------------------------------------------------------------
-        # mQ formatted to 2 decimal places
+        # mQ formatted to 4 significant digits
         # ------------------------------------------------------------------
         def _np_to_sp(M: np.ndarray) -> sp.Matrix:
             return sp.Matrix(
                 M.shape[0],
                 M.shape[1],
-                [sp.Float(round(float(v), 2)) for v in M.ravel()],
+                [sp.Float(float(v), 4) for v in M.ravel()],
             )
 
         mQ_sp = _np_to_sp(self.mQ)

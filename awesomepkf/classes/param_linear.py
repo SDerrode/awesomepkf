@@ -35,8 +35,10 @@ class ParamLinear:
     accepted for interface compatibility (they are part of the model's
     ``get_params()``) but are not used.
 
-    Filters snapshot ``A``, ``B`` and ``mQ`` when they are constructed: change
-    the parameters *before* creating a filter or smoother.
+    Change the parameters *before* creating a filter or smoother. The effect of a
+    later change is not defined: ``Linear_PKF`` / ``Linear_PKS`` keep the matrices
+    they saw at construction, the EPKF and the UPKF read the new ones at every
+    step, and the UKF mixes both.
     """
 
     @classmethod
