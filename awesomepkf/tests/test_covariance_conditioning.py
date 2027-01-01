@@ -15,6 +15,7 @@ from awesomepkf.classes.linear_pks import Linear_PKS_RTS, Linear_PKS_VAR
 from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, Status, cholesky_eps
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.models.linear._amq import LinearAmQ
+from awesomepkf.utils.exceptions import CovarianceError
 
 # Textbook model x_{n+1} = F x_n + w, y_n = H x_n + v (non-normal F, rho(F) < 1),
 # written as a pairwise chain: A = [[F, 0], [H F, 0]],
@@ -94,3 +95,33 @@ def test_broad_prior_is_not_regularised_and_rts_matches_var(cls):
     _, Pv = _smooth(Linear_PKS_VAR, param)
     err = max(np.linalg.norm(P[n] - Pv[n], 2) / np.linalg.norm(Pv[n], 2) for n in range(len(P)))
     assert err < 1e-3
+
+
+# ---------------------------------------------------------------------------
+# VAR says when it loses digits
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(("eps", "warns"), [(1e-8, True), (1e-1, False)])
+def test_var_warns_when_digits_are_lost(caplog, eps, warns):
+    """Near-singular noise Q = L L^T + eps I: VAR used to return wrong numbers silently."""
+    worst = 0.0
+    for seed in range(8):
+        rng = np.random.default_rng(seed)
+        L = rng.standard_normal((3, 2))
+        A = rng.standard_normal((3, 3))
+        A *= 0.8 / np.abs(np.linalg.eigvals(A)).max()
+        m = LinearAmQ(2, 1, A=A, mQ=L @ L.T + eps * np.eye(3), mz0=np.zeros((3, 1)), Pz0=np.eye(3),
+                      pairwiseModel=True)
+        param = ParamLinear.from_model(m)
+        _, P_ref = _smooth(Linear_PKS_RTS, param, N=20)
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="awesomepkf.classes.linear_pks"):
+            try:
+                _, P = _smooth(Linear_PKS_VAR, param, N=20)
+            except CovarianceError:          # it may also fail, which is not silent
+                continue
+        error = np.abs(P - P_ref).max() / np.abs(P_ref).max()
+        worst = max(worst, error)
+        said = "digits are lost" in caplog.text
+        assert said or error < 1e-6
+        assert warns or not said
+    assert (worst > 1e-6) == warns

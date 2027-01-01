@@ -123,17 +123,23 @@ def _effective_Q_of(param) -> np.ndarray:
 
 def _linear_param(dim_x, dim_y, A, Q, mz0, Pz0) -> ParamLinear:
     """A consistent linear pairwise ``ParamLinear`` with transition ``A``, ``B = I``
-    and process covariance ``Q`` (used as given), built through :class:`LinearAmQ`."""
+    and process covariance ``Q`` (used as given), built through :class:`LinearAmQ`.
+
+    ``A`` may be unstable: an EM iterate can leave the unit disc, and smoothing a finite
+    record does not need a stable ``A``. The constructor refuses such an ``A``, the
+    setter does not."""
     model = LinearAmQ(
         dim_x, dim_y,
-        A=np.asarray(A, dtype=float),
+        A=np.zeros((dim_x + dim_y, dim_x + dim_y)),
         mQ=np.asarray(Q, dtype=float),
         mz0=mz0, Pz0=Pz0, pairwiseModel=True,
     )
     kw = model.get_params().copy()
     kw.pop("dim_x")
     kw.pop("dim_y")
-    return ParamLinear(0, dim_x, dim_y, **kw)
+    param = ParamLinear(0, dim_x, dim_y, **kw)
+    param.A = A
+    return param
 
 
 def _embed_xx(P_xx: np.ndarray, dim_x: int, dim_xy: int) -> np.ndarray:

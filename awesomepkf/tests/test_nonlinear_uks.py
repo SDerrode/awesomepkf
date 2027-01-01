@@ -1,11 +1,14 @@
 """Tests for the Unscented Kalman Smoother (NonLinear_UKS)."""
 
+import itertools
 import logging
 
 import numpy as np
 import pytest
 
 from awesomepkf.classes.nonlinear_uks import NonLinear_UKS
+from awesomepkf.classes.param_nonlinear import ParamNonLinear
+from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 from awesomepkf.utils.exceptions import CovarianceError
 
 SEED = 42
@@ -396,3 +399,44 @@ class TestCorrelatedNoise:
         with caplog.at_level(logging.WARNING, logger="awesomepkf.classes.nonlinear_uks"):
             NonLinear_UKS(self._param(independent=True), sigmaSet=SIGMA_SET, sKey=SEED)
         assert not any("correlated" in r.getMessage() for r in caplog.records)
+
+
+# ======================================================================
+# Non-additive noise: same sigma points forward and backward
+# ======================================================================
+
+
+class TestNonAdditiveNoise:
+    @pytest.mark.parametrize("sigma_set", ["wan2000", "cpkf", "lerner2002", "ito2000"])
+    def test_backward_predicted_mean_is_the_forward_one(self, sigma_set):
+        """The backward pass kept f(x, 0) on x alone, so its prediction missed the noise in f."""
+        param = ParamNonLinear.from_model(
+            ModelFactoryNonLinear.create("model_x1_y1_LotkaVolterra_augmented")
+        )
+        uks = NonLinear_UKS(param, sigmaSet=sigma_set, sKey=3)
+        uks.process_N_data_smoother(N=60)
+        assert uks.additive_noise is False
+        Wm = uks._aug_set.Wm
+        for cur, nxt in itertools.pairwise(uks.history):
+            _, sigma_f = uks._propagate_sigma_f_at(cur["Xkp1_update"], cur["PXXkp1_update"])
+            np.testing.assert_allclose(
+                np.sum(Wm[:, None, None] * sigma_f, axis=0), nxt["Xkp1_predict"], rtol=1e-12
+            )
+
+    def test_smoothed_mean_matches_the_pairwise_smoother(self):
+        """UKS and UPKS draw the same augmented points: one backward step agrees with the
+        Gaussian formula built from the forward moments."""
+        param = ParamNonLinear.from_model(
+            ModelFactoryNonLinear.create("model_x1_y1_LotkaVolterra_augmented")
+        )
+        uks = NonLinear_UKS(param, sigmaSet="wan2000", sKey=3)
+        uks.process_N_data_smoother(N=60)
+        cur, nxt = uks.history[-2], uks.history[-1]
+        pts, _, sx = uks._augmented_points(cur["Xkp1_update"], cur["PXXkp1_update"])
+        Wc = uks._aug_set.Wc
+        cross = np.einsum(
+            "i,ijk,ilk->jl", Wc, pts - cur["Xkp1_update"], sx - nxt["Xkp1_predict"]
+        )
+        gain = cross @ np.linalg.inv(nxt["PXXkp1_predict"])
+        expected = cur["Xkp1_update"] + gain @ (nxt["Xkp1_smooth"] - nxt["Xkp1_predict"])
+        np.testing.assert_allclose(cur["Xkp1_smooth"], expected, rtol=1e-9)

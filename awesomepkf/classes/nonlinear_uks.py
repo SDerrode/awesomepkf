@@ -61,7 +61,8 @@ class NonLinear_UKS(NonLinear_UKF):
     predicted covariance ``P^{xx}_{n+1|n}`` — which includes the
     additive process-noise term ``Q_x`` — is read from the forward
     history record, so the smoothing gain remains consistent with the
-    forward filter.
+    forward filter. When the noise is not additive, the forward filter draws
+    its points on ``[x; noise]`` and the backward pass uses the same points.
 
     Parameters
     ----------
@@ -84,8 +85,8 @@ class NonLinear_UKS(NonLinear_UKF):
     Cost
     ----
     The backward pass regenerates sigma points (dimension ``dim_x``
-    only, not augmented with the observation or process noise — much
-    cheaper than the UPKS regeneration). Total cost is roughly the
+    only when the noise is additive, not augmented with the observation or
+    process noise — much cheaper than the UPKS regeneration). Total cost is roughly the
     forward UKF + one extra Cholesky of size ``dim_x`` and
     ``n_\\sigma`` calls to ``param.f`` per backward step.
 
@@ -137,8 +138,9 @@ class NonLinear_UKS(NonLinear_UKF):
         Pf_n: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
-        Regenerate ``dim_x``-dimensional sigma points around
-        ``(X_{n|n}, P^{xx}_{n|n})`` and propagate them through ``f``.
+        Regenerate the forward sigma points around ``(X_{n|n}, P^{xx}_{n|n})``
+        (on ``[x; noise]`` when the noise is not additive) and propagate them
+        through ``f``.
 
         Returns
         -------
@@ -148,6 +150,9 @@ class NonLinear_UKS(NonLinear_UKF):
         sigma_f : np.ndarray, shape ``(n_sigma, dim_x, 1)``
             Sigma points after propagation through ``f``.
         """
+        if self._aug_set is not None:
+            sigma_pred, _, sigma_f = self._augmented_points(Xf_n, Pf_n)
+            return sigma_pred, sigma_f
         sigma_list = self.sigma_pred_set._sigma_point(Xf_n, Pf_n)
         sigma_pred = np.array(sigma_list)             # (n_sigma, dim_x, 1)
         n_sigma = sigma_pred.shape[0]
@@ -244,8 +249,8 @@ class NonLinear_UKS(NonLinear_UKF):
             J = np.zeros((self.dim_x, dim_jnt))
             J[: self.dim_x, : self.dim_x] = self.eye_dim_x
 
-        Wm = self.sigma_pred_set.Wm
-        Wc = self.sigma_pred_set.Wc
+        sigma_set = self.sigma_pred_set if self._aug_set is None else self._aug_set
+        Wm, Wc = sigma_set.Wm, sigma_set.Wc
 
         weak_steps = 0
         for i in range(N_records - 2, -1, -1):
@@ -259,7 +264,7 @@ class NonLinear_UKS(NonLinear_UKF):
             Ps_npo: np.ndarray = nxt["PXXkp1_smooth"]
             Pp_npo: np.ndarray = nxt["PXXkp1_predict"]   # already includes Q_x
 
-            # Regenerate sigma points (dim_x only) + propagate through f
+            # Regenerate the forward sigma points + propagate through f
             sigma_pred, sigma_f = self._propagate_sigma_f_at(Xf_n, Pf_n)
 
             # Backward-recomputed predicted mean (used self-consistently for
@@ -268,7 +273,8 @@ class NonLinear_UKS(NonLinear_UKF):
 
             # Cross-covariance Cov(X_n, X_{n+1} | y_{1:n}) — shape (dim_x, dim_x).
             # Note: additive Q_x does NOT enter the cross-covariance — it is
-            # noise injected after f and independent of X_n.
+            # noise injected after f and independent of X_n. Non-additive noise
+            # is carried by the points.
             diffs_X = sigma_pred - Xf_n
             diffs_F = sigma_f - Xhat_npo
             cross = np.einsum("i,ijk,ilk->jl", Wc, diffs_X, diffs_F)

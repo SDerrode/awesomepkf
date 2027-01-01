@@ -212,20 +212,9 @@ class NonLinear_UKF(PKF):
             "x' = F x + w, y' = H x' + e. Use Linear_PKF or Linear_PKS (exact)."
         )
 
-    def _augmented_moments(self, x_upd: np.ndarray, P_upd: np.ndarray):
-        """
-        Predicted moments for non-additive noise (augmented UKF).
-
-        Sigma points of ``[x; ξ] ~ N([x_upd; 0], blkdiag(P_upd, I))``, noise
-        ``[t; u] = L ξ``, then ``x' = f(x, t)`` and ``y = h(x', u)`` on the same
-        points: no ``Q`` / ``R`` is added, and ``Cov(t, u) = M`` is carried by
-        ``L``.
-
-        Returns
-        -------
-        tuple
-            ``(x_pred, P_xx_pred, y_pred, P_yy, P_xy)``.
-        """
+    def _augmented_points(self, x_upd: np.ndarray, P_upd: np.ndarray):
+        """Sigma points of ``[x; ξ] ~ N([x_upd; 0], blkdiag(P_upd, I))``, as ``(x, noise, f(x, t))``
+        with ``noise = [t; u] = L ξ``."""
         dx, r = self.dim_x, self._L_noise.shape[1]
         mean = np.zeros((dx + r, 1))
         mean[:dx] = x_upd
@@ -233,8 +222,23 @@ class NonLinear_UKF(PKF):
         cov[:dx, :dx] = P_upd
         pts = np.array(self._aug_set._sigma_point(mean, cov))  # (n, dx + r, 1)
         noise = np.einsum("ij,njk->nik", self._L_noise, pts[:, dx:])  # (n, dim_xy, 1)
-        sx = self.param.f(pts[:, :dx], noise[:, :dx], self.dt)  # (n, dx, 1)
-        sy = self.param.h(sx, noise[:, dx:], self.dt)  # (n, dy, 1)
+        return pts[:, :dx], noise, self.param.f(pts[:, :dx], noise[:, :dx], self.dt)
+
+    def _augmented_moments(self, x_upd: np.ndarray, P_upd: np.ndarray):
+        """
+        Predicted moments for non-additive noise (augmented UKF).
+
+        ``x' = f(x, t)`` and ``y = h(x', u)`` on the points of
+        :meth:`_augmented_points`: no ``Q`` / ``R`` is added, and ``Cov(t, u) = M``
+        is carried by ``L``.
+
+        Returns
+        -------
+        tuple
+            ``(x_pred, P_xx_pred, y_pred, P_yy, P_xy)``.
+        """
+        _, noise, sx = self._augmented_points(x_upd, P_upd)  # sx: (n, dx, 1)
+        sy = self.param.h(sx, noise[:, self.dim_x :], self.dt)  # (n, dy, 1)
         Wm, Wc = self._aug_set.Wm, self._aug_set.Wc
         x_pred = np.sum(Wm[:, None, None] * sx, axis=0)
         y_pred = np.sum(Wm[:, None, None] * sy, axis=0)

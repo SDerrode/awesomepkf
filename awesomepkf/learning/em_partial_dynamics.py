@@ -74,7 +74,8 @@ Testing for back-action
 :func:`back_action_lrt` runs two fits — ``A_xy`` free vs. ``A_xy = 0`` (``A_yy`` a
 free nuisance in both) — and forms the likelihood-ratio statistic
 ``Λ = 2[ℓ(A_xy free) - ℓ(A_xy = 0)]``, asymptotically ``χ²`` with ``dim_x·dim_y``
-degrees of freedom under ``H0: A_xy = 0``. EM is slow along weakly observable
+degrees of freedom under ``H0: A_xy = 0`` when the pair ``(A_xx, A_yx)`` is
+observable (every direction of ``X`` reaches ``Y``). EM is slow along weakly observable
 directions of ``A_xy`` and its plateau rule stops short of the maximum there, which
 biases ``Λ`` downward; the EM end points are therefore only warm starts, and both
 log-likelihoods are maximised directly (BFGS on the exact ``y``-likelihood of the
@@ -83,6 +84,7 @@ pairwise Kalman filter) before ``Λ`` is formed.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
@@ -96,6 +98,8 @@ from awesomepkf.learning.em_partial_noise import (
 )
 from awesomepkf.utils.exceptions import CovarianceError, NumericalError, ParamError
 from awesomepkf.utils.numerics import correlation_form, psd_tol
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "BackActionLRT",
@@ -113,7 +117,8 @@ class EMDynamicsResult:
     ----------
     A : numpy.ndarray
         Full ``(dim_xy, dim_xy)`` transition with the learned Y-column filled in;
-        the fixed ``A_xx``, ``A_yx`` blocks are unchanged from the input.
+        the fixed ``A_xx``, ``A_yx`` blocks are unchanged from the input. It may be
+        unstable (see :func:`estimate_dynamics_em`).
     A_xy : numpy.ndarray
         Estimated back-action block, shape ``(dim_x, dim_y)``.
     A_yy : numpy.ndarray
@@ -146,7 +151,8 @@ class BackActionLRT:
         ``0`` for numerical safety).
     dof : int
         Degrees of freedom ``dim_x · dim_y`` (the number of free entries of
-        ``A_xy``).
+        ``A_xy``), too many when a direction of ``X`` never reaches ``Y`` (a warning
+        is logged, see :func:`back_action_lrt`).
     pvalue : float
         Upper-tail ``χ²_dof`` probability ``P(χ²_dof > stat)``.
     loglik_free, loglik_restricted : float
@@ -222,6 +228,20 @@ def _y_loglik(Y, A, Q, mz0, Pz0, dim_x) -> float:
     return float(ll) if np.isfinite(ll) else -np.inf
 
 
+def _observability_rank(A, Q, dim_x) -> int:
+    """Rank of ``[A_yx; A_yx A_xx; ...]``: the number of directions of ``X`` that reach ``Y``.
+
+    Every variable is measured in units of its noise standard deviation, so the rank does
+    not depend on the units of the data."""
+    sd = np.sqrt(np.diag(Q))
+    A = A * sd / sd[:, None]
+    rows = [A[dim_x:, :dim_x]]
+    for _ in range(dim_x - 1):
+        rows.append(rows[-1] @ A[:dim_x, :dim_x])
+    sv = np.linalg.svd(np.vstack(rows), compute_uv=False)
+    return int((sv > 1e-10 * sv[0]).sum())
+
+
 def _maximize_blocks(Y, A, Q, mz0, Pz0, dim_x, learn_back_action, learn_obs_memory, starts):
     """Directly maximise :func:`_y_loglik` over the learned blocks (BFGS).
 
@@ -280,6 +300,10 @@ def estimate_dynamics_em(
     particular ``learn_back_action=False`` with ``param``'s ``A_xy = 0`` fits the
     classical (no-back-action) sub-model, the ``H0`` case of
     :func:`back_action_lrt`.
+
+    Nothing constrains the estimate to be stable. On a short record of a model close to
+    the unit circle, an iterate, or the estimate itself, can have an eigenvalue outside
+    the unit disc; :class:`ParamLinear` refuses such an ``A`` in its constructor.
 
     Parameters
     ----------
@@ -431,7 +455,12 @@ def back_action_lrt(
     ``Λ = 2[ℓ(free) - ℓ(restricted)]``. The ``A_xy`` block of ``param`` is
     ignored: both fits start from ``A_xy = 0``, which is the fixed value of the
     restricted fit. Under ``H0``, ``Λ`` is asymptotically
-    ``χ²`` with ``dim_x · dim_y`` degrees of freedom.
+    ``χ²`` with ``dim_x · dim_y`` degrees of freedom, provided the pair
+    ``(A_xx, A_yx)`` is observable. If only ``r < dim_x`` directions of ``X`` reach
+    ``Y``, the other rows of ``A_xy`` do not change the law of ``y`` and the limit law
+    has ``r · dim_y`` degrees of freedom. The reported ``dof`` stays
+    ``dim_x · dim_y``: the p-value is then too large (the test rejects too rarely) and
+    a warning is logged.
 
     Each fit is first run by partial EM (:func:`estimate_dynamics_em` with
     ``max_iter`` / ``tol``); with ``polish=True`` (default) the EM end points only
@@ -461,6 +490,17 @@ def back_action_lrt(
         param, records, learn_back_action=False, learn_obs_memory=True,
         max_iter=max_iter, tol=tol, sKey=sKey,
     )
+    rank = _observability_rank(A0, _effective_Q(param.mQ), dim_x)
+    if rank < dim_x:
+        logger.warning(
+            "back_action_lrt: only %d of the %d directions of X reach Y. %s",
+            rank,
+            dim_x,
+            "Y carries no information on A_xy: the test cannot be done."
+            if rank == 0
+            else f"The p-value uses {dim_x * dim_y} degrees of freedom instead of "
+            f"{rank * dim_y} and is too large (the test rejects too rarely).",
+        )
     if polish:
         Y = np.array([np.asarray(rec[2], dtype=float).reshape(dim_y) for rec in records])
         Qe = _effective_Q(param.mQ)

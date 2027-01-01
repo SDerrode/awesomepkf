@@ -1152,7 +1152,9 @@ def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
     the Takahashi backward recursion. On the linear-Gaussian model this returns the
     RTS estimate (``test_variant_equals_rts`` with ``method="VAR"``); $J\succ0$ iff $\mS_n\succ0\ \forall n$.
 
-    Requires $\mathbf{R}=\mB\calQ\mB^\top\succ0$ (full-rank process noise).
+    Requires $\mathbf{R}=\mB\calQ\mB^\top\succ0$ (full-rank process noise). The error can
+    grow like $\mathrm{cond}(\mathbf{R})^2$ times the machine precision: a warning is logged
+    when the last smoothed estimate differs from the filtered one.
 
     Writes ``Xkp1_smooth`` / ``PXXkp1_smooth`` to each record.
 
@@ -1261,6 +1263,24 @@ def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
         W = Dinv @ Loff.T                              # Delta_n^{-1} J[n,n+1]
         Ps[n] = Dinv + W @ Ps[n + 1] @ W.T
         Ms[n] = -Ps[n + 1] @ W.T                       # (J^{-1})_{n+1,n}
+
+    # Free accuracy check: at the last step the smoother is the filter, which does not
+    # invert R. The gap can be 100 times smaller than the largest error, hence the low threshold.
+    last = s.history[NN]
+    Pf = last["PXXkp1_update"]
+    with np.errstate(all="ignore"):
+        sd = np.sqrt(np.diag(Pf))[:, None]
+        gap = max(
+            np.max(np.abs(Xs[NN] - last["Xkp1_update"]) / sd),
+            np.max(np.abs(Ps[NN] - Pf) / (sd * sd.T)),
+        )
+    if not gap <= 1e-8:
+        logger.warning(
+            "Variational pass: the noise covariance B Q B^T is ill-conditioned and digits are "
+            "lost (gap to the filter at the last step: %.1e standard deviations; the error can "
+            "be larger at other steps). Use method='MBF' or 'RTS'.",
+            gap,
+        )
 
     for n in range(N_records):
         Psn = 0.5 * (Ps[n] + Ps[n].T)

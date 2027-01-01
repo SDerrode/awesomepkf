@@ -17,6 +17,8 @@ Results change for the cases below. On the shipped models:
   does `MF-info` with `joseph=True`. The partial-dynamics EM and the back-action LRT change by about
   1e-7, more on an `A_xy` that the data hardly determine.
 - `NonLinear_EPKS` and `NonLinear_UPKS` now run on the augmented models.
+- `NonLinear_UKS` changes on `model_x1_y1_LotkaVolterra_augmented` and `model_x1_y1_multiplicative_augmented`
+  (smoothed RMSE over 15 runs: 0.0382 to 0.0378 on the first, 0.1619 unchanged on the second).
 - `NonLinear_PPS` records a variance of 0 instead of 1e-8 at the few steps of `model_x1_y1_LotkaVolterra_pairwise`
   where a single particle is left.
 - Every other output is the same bit for bit.
@@ -69,9 +71,10 @@ Results change for the cases below. On the shipped models:
     `DWY`, `NonLinear_EPKS`, `NonLinear_UPKS`, `NonLinear_UKS`. `MBF` is accurate there.
   - The prior is broad and the sensor accurate: `BF` and `MBF`, whose variances can be wrong by many orders of
     magnitude. `MF-info` is accurate there.
-  - The check is a bound: it can warn on a result that is right, and it misses some cases. `2F`, `DWY` and `VAR`
-    can be inaccurate without a warning when the noises have very different sizes. The smoothed mean of `VAR` was
-    off by up to 3 standard deviations on a constant-acceleration model with a small process noise.
+  - The check is a bound: it can warn on a result that is right, and it misses some cases. `2F` and `DWY` can be
+    inaccurate without a warning when the noises have very different sizes.
+  - `VAR` compares its last step with the filter, and warns when they differ. Its smoothed mean was off by up to 3
+    standard deviations on a constant-acceleration model with a small process noise.
 - `NonLinear_UKF` and `NonLinear_UKS` stopped, or refused the model, when the state was far from zero (offset of
   1e4 standard deviations) on an augmented model, or when a component was known exactly and the noises correlated.
 - `NonLinear_PPF`: the noise of the proposal was slightly wrong when two observation noises were almost equal. The
@@ -88,11 +91,18 @@ Results change for the cases below. On the shipped models:
   1e-8. It is now recorded as 0 (the NEES is then infinite), with a warning.
 - `init_random_params` refused well-conditioned covariances when `val_max` is small and `dim_y` large (from `dim_y` = 4
   at `val_max` = 0.01).
+- `estimate_dynamics_em` and `back_action_lrt` stopped with "A is not stable" when an iterate, or `A`
+  with `A_xy = 0`, left the unit disc, which happens on short records of a model near the unit circle. They go on;
+  the estimate itself may be unstable, and the docstrings say so.
+- `NonLinear_UKS` on non-additive noise: the backward pass now uses the same points on `[x; noise]` as the filter.
+  The entry of 2.19.0 below said that the smoother inherited the filter's fix; only its forward pass did.
 
 ### Added
 - Warnings when a result may be wrong: `NonLinear_PF` when the observation noise is not additive (attribute
   `additive_noise`, as in the PPF), the particle filters when `particle_clip` acts (once per run), and
   `estimate_pmm_params(standardise=False)` when a variance is more than 0.05 away from 1.
+- `back_action_lrt` warns when some directions of `X` never reach `Y`: the p-value uses `dim_x * dim_y` degrees of
+  freedom, which is then too many, so the test rejects too rarely. The degrees of freedom do not change.
 - `read_unknown_file(..., has_header=None)`: say whether the first line holds the names instead of guessing.
 
 ### Changed

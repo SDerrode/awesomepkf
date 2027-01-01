@@ -224,3 +224,61 @@ def test_em_uses_the_effective_noise_when_B_is_not_identity() -> None:
     res = estimate_dynamics_em(p, sim, max_iter=60)
     # the classic model has no couple blocks: A_xy = A_yy = 0
     assert np.abs(res.A[:, 1]).max() < 0.06
+
+
+# ---------------------------------------------------------------------------
+# An EM iterate, or the estimate, may be unstable
+# ---------------------------------------------------------------------------
+A_NEAR_UNIT = np.array([[0.9, 0.2], [0.1, 0.7]])     # spectral radius 0.973
+Q_NEAR_UNIT = np.array([[0.10, 0.03], [0.03, 0.10]])
+
+
+def test_em_goes_through_unstable_iterates() -> None:
+    """Short records of a model near the unit circle used to stop the EM with 'A is not stable'."""
+    start = _lin_param([[0.9, 0.0], [0.1, 0.0]], Q=Q_NEAR_UNIT)
+    unstable = 0
+    for seed in range(12):
+        sim = Linear_PKF(_lin_param(A_NEAR_UNIT, Q=Q_NEAR_UNIT), sKey=seed).simulate_N_data(100)
+        iterates = [estimate_dynamics_em(start, sim, max_iter=n, tol=0.0) for n in (1, 2, 5, 40)]
+        unstable += any(np.abs(np.linalg.eigvals(r.A)).max() >= 1.0 for r in iterates)
+        assert _is_monotone(iterates[-1].loglik)
+    assert unstable > 0                              # the case is really exercised
+
+
+def test_lrt_when_removing_the_back_action_makes_A_unstable() -> None:
+    """A is stable, but A with A_xy = 0 (the H0 start) is not."""
+    A = np.array([[1.05, -0.3], [0.4, 0.3]])
+    assert np.abs(np.linalg.eigvals(A)).max() < 1.0
+    sim = Linear_PKF(_lin_param(A), sKey=SEED).simulate_N_data(200)
+    res = back_action_lrt(_lin_param(A), sim)
+    assert res.pvalue < 1e-3
+    np.testing.assert_allclose(res.A_xy, [[-0.3]], atol=0.15)
+
+
+# ---------------------------------------------------------------------------
+# Degrees of freedom: a direction of X that never reaches Y
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("A_yx", "A_xx", "message"),
+    [
+        ([0.3, 0.0], [[0.5, 0.0], [0.0, 0.4]], "only 1 of the 2 directions"),
+        ([0.0, 0.0], [[0.5, 0.0], [0.0, 0.4]], "the test cannot be done"),
+        ([0.3, 0.0], [[0.5, 0.2], [0.0, 0.4]], None),     # x2 reaches y through x1
+    ],
+)
+@pytest.mark.parametrize("unit", [1.0, 1e-6])
+def test_lrt_warns_when_part_of_x_never_reaches_y(caplog, A_yx, A_xx, message, unit) -> None:
+    A = np.zeros((3, 3))
+    A[:2, :2], A[2, :2], A[2, 2] = A_xx, A_yx, 0.4
+    D = np.diag([1.0, unit, 1.0])                         # the rank does not depend on units
+    A, Q = D @ A @ np.linalg.inv(D), 0.1 * D @ D
+    model = LinearAmQ(2, 1, A=A, mQ=Q, mz0=np.zeros((3, 1)), Pz0=D @ D, pairwiseModel=True)
+    param = ParamLinear.from_model(model)
+    sim = Linear_PKF(param, sKey=SEED).simulate_N_data(60)
+    with caplog.at_level("WARNING", logger="awesomepkf.learning.em_partial_dynamics"):
+        res = back_action_lrt(param, sim, max_iter=3, polish=False)
+    assert res.dof == 2                                   # unchanged on purpose
+    if message is None:
+        assert not caplog.records
+    else:
+        assert message in caplog.text
