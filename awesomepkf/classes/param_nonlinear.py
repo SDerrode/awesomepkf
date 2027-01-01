@@ -51,7 +51,8 @@ class ParamNonLinear:
         ------
         ParamError
             If ``dim_x``, ``dim_y`` are not strictly positive integers,
-            or if ``verbose`` does not belong to ``{0, 1, 2}``.
+            if ``verbose`` does not belong to ``{0, 1, 2}``, or if ``mQ``,
+            ``mz0`` or ``Pz0`` has the wrong size or holds NaN / Inf.
         CovarianceError
             If ``mQ`` or ``Pz0`` are not positive definite (non-augmented model).
         """
@@ -77,6 +78,17 @@ class ParamNonLinear:
         self._mQ = np.array(kwargs["mQ"], dtype=float)
         self._mz0 = np.array(kwargs["mz0"], dtype=float)
         self._Pz0 = np.array(kwargs["Pz0"], dtype=float)
+        if self._mz0.size == self.dim_xy:  # a flat mean is accepted
+            self._mz0 = self._mz0.reshape(self.dim_xy, 1)
+        for name, arr, n_cols in (
+            ("mQ", self._mQ, self.dim_xy), ("mz0", self._mz0, 1), ("Pz0", self._Pz0, self.dim_xy)
+        ):
+            if arr.shape != (self.dim_xy, n_cols):
+                raise ParamError(
+                    f"{name} must have shape ({self.dim_xy}, {n_cols}), got {arr.shape}."
+                )
+            if not np.isfinite(arr).all():
+                raise ParamError(f"{name} contains NaN or Inf.")
 
         # UPKF-specific parameters
         self.alpha = kwargs["alpha"]

@@ -8,7 +8,8 @@ Designed for models of the form:
     X_{k+1} = f(X_k, V^x_k)       V^x_k ~ N(0, Q)
     Y_{k+1} = h(X_{k+1}, V^y_k)   V^y_k ~ N(0, R)
 
-where f and h are accessed via self.param.f and self.param.h.
+where f and h are accessed via self.param.f and self.param.h. The observation
+noise must be additive, h(x, u) = h(x, 0) + u: a warning is logged otherwise.
 
 The proposal is the prior transition density p(x_{k+1} | x_k),
 and the likelihood is p(y_{k+1} | x_{k+1}) = N(y; h(x, 0), R).
@@ -179,6 +180,45 @@ class NonLinear_PF(_BaseParticleFilter):
             * (self.dim_y * np.log(2 * np.pi) + np.linalg.slogdet(R)[1]),
         }
 
+        self._check_additive_noise()
+
+    def _check_additive_noise(self) -> None:
+        """Warn (once per instance) if the observation noise is not additive.
+
+        The likelihood ``N(y; h(x, 0), R)`` is the one of the model only when
+        ``h(x, u) = h(x, 0) + u``. This is tested numerically at a few points
+        around the prior mean, with a private generator. :attr:`additive_noise`
+        is ``None`` when ``h`` cannot be evaluated there. The process noise may
+        enter ``f`` in any way: the filter simulates it.
+        """
+        if hasattr(self, "additive_noise"):
+            return
+        self.additive_noise: bool | None = None
+        rng = np.random.default_rng(0)
+        dx, dy = self.dim_x, self.dim_y
+        sd_x = np.sqrt(np.abs(np.diag(self.param.Pz0)))[:dx, None]
+        sd_u = np.sqrt(np.abs(np.diag(self.param.mQ)))[dx:, None]
+        worst = 0.0
+        try:
+            for _ in range(6):
+                x = self.param.mz0[:dx] + 0.5 * sd_x * rng.standard_normal((dx, 1))
+                u = sd_u * rng.standard_normal((dy, 1))
+                gap = self.param.h(x, u, self.dt) - self.param.h(x, np.zeros((dy, 1)), self.dt) - u
+                worst = max(worst, float(np.abs(gap).max() / (1.0 + np.abs(u).max())))
+        except Exception:  # h not evaluable at the test points: additivity unknown
+            return
+        if not np.isfinite(worst):
+            return
+        self.additive_noise = worst <= 1e-9
+        if not self.additive_noise:
+            logger.warning(
+                "%s: the observation noise is not additive (h(x, u) != h(x, 0) + u, relative "
+                "gap %.1e), but the weights assume it is: the output is not the particle "
+                "filter of this model.",
+                self.__class__.__name__,
+                worst,
+            )
+
     # =========================
     # MAIN FILTER LOOP
     # =========================
@@ -274,14 +314,9 @@ class NonLinear_PF(_BaseParticleFilter):
                 particles_current, process_noise, self.dt
             )  # (N, dim_x, 1)
 
-            finite = np.isfinite(particles_propagated)
-            all_finite = bool(finite.all())
-            if not all_finite:
-                bad = (~finite).any(axis=(1, 2))
-                logger.warning(
-                    f"Step {new_k}: particles_propagated NaN/Inf "
-                    f"in {bad.sum()}/{self.n_particles} particles"
-                )
+            particles_propagated, weights = self._drop_non_finite(
+                new_k, particles_propagated, weights
+            )
 
             # =========================
             # PREDICTION — p(x_{k+1} | y_{0:k}): propagated cloud, current weights
@@ -323,20 +358,7 @@ class NonLinear_PF(_BaseParticleFilter):
                     weights.sum(), 1.0, atol=1e-6
                 ), f"Weights not normalised: {weights.sum()}"
 
-            # Update particles
-            particles_current = particles_propagated
-
-            # Clip diverging particles
-            n_clipped = (
-                np.sum(~finite | (np.abs(particles_current) > self.particle_clip))
-                if debug
-                else 0
-            )
-            if not all_finite:
-                particles_current = np.where(finite, particles_current, 0.0)
-            particles_current = np.clip(
-                particles_current, -self.particle_clip, self.particle_clip
-            )
+            particles_current = self._clip(new_k, particles_propagated)
 
             # =========================
             # POSTERIOR ESTIMATE
@@ -354,7 +376,6 @@ class NonLinear_PF(_BaseParticleFilter):
             if debug:
                 logger.debug(
                     f"Step {new_k}: ESS={ess:.1f}/{self.n_particles}, "
-                    f"n_clipped={n_clipped}, "
                     f"max_innov={np.abs(innovations).max():.3g}, "
                     f"Xupdate={Xkp1_update.flatten()}"
                 )

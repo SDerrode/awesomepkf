@@ -378,6 +378,8 @@ class NonLinear_PPS(NonLinear_PPF):
                 "ijk,kl,ijl->ij", diff_z, Sigma_zz_inv, diff_z, optimize=True,
             )
             log_D = -0.5 * quad                                # (n_p, n_p)
+            # A particle that leaves the domain of the model has no successor.
+            log_D[~np.isfinite(z_out).all(axis=(1, 2))] = -np.inf
 
             # Backward kernel normaliser per column j:
             #   log Z_j = logsumexp_l ( log w_n[l] + log_D[l, j] )

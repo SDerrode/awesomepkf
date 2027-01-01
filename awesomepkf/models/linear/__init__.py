@@ -18,6 +18,7 @@ import numpy as np
 from awesomepkf.models import apply_model_overrides
 from awesomepkf.models.linear.base_model_linear import BaseModelLinear, LinearAmQ, LinearSigma
 from awesomepkf.models.linear.configs import LINEAR_CONFIGS
+from awesomepkf.utils.exceptions import ParamError
 
 __all__ = ["LINEAR_CONFIGS", "ModelFactoryLinear"]
 
@@ -108,7 +109,8 @@ class ModelFactoryLinear:
         plain attributes on the resulting instance (this is how the
         Sensitivity tab sweeps universal UPKF / UKF tuning knobs such as
         ``alpha`` / ``beta`` / ``kappa`` on linear models). A name the model
-        does not have raises ``ParamError``.
+        does not have raises ``ParamError``, and so do ``A``, ``B`` and ``mQ``
+        on a Sigma model, which derives them from its blocks.
         """
         key = name.strip()
         if key not in LINEAR_CONFIGS:
@@ -125,7 +127,19 @@ class ModelFactoryLinear:
             )
         instance = _BUILDERS[variant](cfg)
         instance.MODEL_NAME = key
+        blocks = set()
+        if isinstance(instance, LinearSigma):
+            derived = sorted(kwargs.keys() & {"A", "B", "mQ"})
+            if derived:
+                raise ParamError(
+                    f"{derived} cannot be set on {key!r}: they are derived from "
+                    "sxx, syy, a, b, c, d, e. Override these blocks instead."
+                )
+            blocks = kwargs.keys() & {"sxx", "syy", "a", "b", "c", "d", "e"}
+            kwargs |= {k: np.atleast_2d(np.asarray(kwargs[k], dtype=float)) for k in blocks}
         apply_model_overrides(instance, kwargs)
+        if blocks:
+            instance._initSigma()  # A and mQ follow the new blocks
         return instance
 
     @classmethod

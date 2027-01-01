@@ -22,6 +22,7 @@ The classical HMM (Kalman) case is recovered when c = a*b^2 and d = e = a*b.
 
 from __future__ import annotations
 
+import logging
 from typing import NamedTuple
 
 import numpy as np
@@ -29,6 +30,8 @@ import pandas as pd
 from scipy import linalg as LA
 
 from awesomepkf.utils.exceptions import NumericalError, ParamError
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PMMParams",
@@ -163,7 +166,9 @@ def estimate_pmm_params(
         Identifiers for the state and observation columns.
     standardise : bool, optional
         If ``True`` (default), each column is mean-centred and rescaled to unit
-        variance before computing the lagged covariance.
+        variance before computing the lagged covariance. If ``False``, the
+        columns must already have unit variance: the estimates scale like it, and
+        a warning is logged when a variance is more than 0.05 away from 1.
     verbose : int, optional
         ``0`` silent, ``1`` print the estimated parameters, ``2`` also print
         intermediate matrices.
@@ -193,6 +198,12 @@ def estimate_pmm_params(
 
     if standardise:
         arr = (arr - arr.mean(axis=0)) / arr.std(axis=0, ddof=1)
+    elif np.any(np.abs(arr.var(axis=0, ddof=1) - 1.0) > 0.05):
+        logger.warning(
+            "estimate_pmm_params: column variances %s are not 1, so the estimates are "
+            "wrong by these factors. Use standardise=True.",
+            arr.var(axis=0, ddof=1),
+        )
 
     T = arr.shape[0]
     lagged = np.empty((4, T - 1))

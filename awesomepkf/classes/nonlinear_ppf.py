@@ -295,18 +295,7 @@ class NonLinear_PPF(_BaseParticleFilter):
 
             muxy = self.param.g(z_all, zeros_tiled, self.dt)  # (N, dim_xy, 1)
 
-            # DEBUG — muxy verification
-            if debug and np.any(~np.isfinite(muxy)):
-                bad = (~np.isfinite(muxy)).any(axis=(1, 2))
-                logger.debug(
-                    "Step %d: muxy NaN/Inf in %d/%d particles",
-                    step.k + 1, bad.sum(), self.n_particles,
-                )
-                logger.debug(
-                    "  particles_previous range: [%.3g, %.3g]",
-                    particles_previous.min(), particles_previous.max(),
-                )
-                logger.debug("  step.ykp1: %s", step.ykp1.flatten())
+            muxy, weights = self._drop_non_finite(step.k + 1, muxy, weights)
 
             # =========================
             # PREDICTION — p(x_{k+1} | y_{0:k}) = sum_i w_i N(g_x(z_i), Q)
@@ -363,34 +352,7 @@ class NonLinear_PPF(_BaseParticleFilter):
                 "ij,njk->nik", self._cached["L"], noise
             )
 
-            # Clipping of diverging particles.
-            # Non-finite values are replaced by the per-coordinate median of
-            # the finite particles (previously replaced by 0, which biased the
-            # posterior toward the origin). If no particle is finite, fall back
-            # to the previous Xkp1_predict (also unbiased w.r.t. the prior).
-            finite = np.isfinite(particles_current)
-            n_clipped = (
-                int(np.sum(~finite | (np.abs(particles_current) > self.particle_clip)))
-                if debug
-                else 0
-            )
-            if not finite.all():  # rare: the median is only needed here
-                finite_mask = finite.all(axis=(1, 2))
-                if finite_mask.any():
-                    replacement = np.median(
-                        particles_current[finite_mask], axis=0
-                    )  # (dim_x, 1)
-                else:
-                    logger.warning(
-                        "Step %d: every particle is non-finite — falling back to "
-                        "previous predicted mean.",
-                        new_k,
-                    )
-                    replacement = Xkp1_predict
-                particles_current[~finite_mask] = replacement
-            particles_current = np.clip(
-                particles_current, -self.particle_clip, self.particle_clip
-            )
+            particles_current = self._clip(new_k, particles_current)
 
             # DEBUG — particles_current verification
             if debug and np.any(~np.isfinite(particles_current)):
@@ -440,11 +402,10 @@ class NonLinear_PPF(_BaseParticleFilter):
             ess: float = 1.0 / np.sum(weights**2)
             if debug:
                 logger.debug(
-                    "Step %d: ESS=%.1f/%d, n_clipped=%d, max_innov=%.3g, Xupdate=%s",
+                    "Step %d: ESS=%.1f/%d, max_innov=%.3g, Xupdate=%s",
                     new_k,
                     ess,
                     self.n_particles,
-                    n_clipped,
                     np.abs(innovations).max(),
                     Xkp1_update.flatten(),
                 )

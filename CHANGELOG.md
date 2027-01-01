@@ -9,7 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-No numerical result changes.
+Results change for the cases below. Every output of the shipped models is the same bit for bit.
+
+### Fixed
+- `NonLinear_UKF` and `NonLinear_UKS` on a linear model whose transition block `F` is singular (e.g. a state
+  that holds a lagged copy): they used `H F` instead of `H`, without a warning. They now match `Linear_PKF`.
+  A linear model that has no classic form `x' = F x + w`, `y' = H x' + e` raises `ParamError`; it used to give
+  estimates of another model.
+- Particle filters: a particle that the model sends to NaN or Inf gets a zero weight and the run goes on
+  (it stopped with `CovarianceError`); `NonLinear_PPS` gives it no successor. An error is raised when no finite
+  particle is left.
+- Data files: a file with Y columns only and a gap in the first rows could not be read (its header was taken for
+  data), and values were written with 15 decimals, which lost the digits of small values. Values are now read
+  back exactly, so a run from a file may move at the rounding level.
+- Linear Sigma models: overriding `A`, `B` or `mQ`, which was ignored, raises `ParamError`; overriding a block
+  (`sxx`, `syy`, `a` .. `e`) also updates `model.A` and `model.mQ`.
+- Now refused with `ParamError`: an infinite observation (every later estimate was NaN), a control sequence
+  shorter than the data in the linear smoothers (the end was taken as zero), and `mQ`, `mz0` or `Pz0` of the
+  wrong size or not finite in `ParamNonLinear`. A flat `mz0` is accepted there.
+
+### Added
+- Warnings when a result may be wrong: `NonLinear_PF` when the observation noise is not additive (attribute
+  `additive_noise`, as in the PPF), the particle filters when `particle_clip` acts (once per run), and
+  `estimate_pmm_params(standardise=False)` when a variance is more than 0.05 away from 1.
+- `read_unknown_file(..., has_header=None)`: say whether the first line holds the names instead of guessing.
 
 ### Changed
 - `latex_model()`, and the model catalogue built from it, print the noise covariance `Q` with 4 significant
@@ -38,6 +61,7 @@ No numerical result changes.
 ### Tests
 - `test_oracles.py` checks the filters, smoothers, sigma-point sets, particle weights, EM steps and metrics
   against independent computations (dense Gaussian conditioning, one step recomputed, hand values).
+- `test_guards.py` checks the cases of **Fixed** and the new warnings.
 
 ## [2.19.0] - 2026-12-12
 

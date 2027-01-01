@@ -24,7 +24,6 @@ Differences compared to the UPKF:
 
 from __future__ import annotations
 
-import contextlib
 import logging
 from collections.abc import Generator
 
@@ -112,8 +111,9 @@ class NonLinear_UKF(PKF):
 
         # Extract Q_x, R and M once — avoids slicing inside the loop.
         #
-        # For linear pairwise models the noise enters as  z' = A z + B v,
-        # v ~ N(0, mQ), with B = [[B_xx, 0], [B_yx, B_yy]].
+        # For linear models the noise enters as  z' = A z + B v,
+        # v ~ N(0, mQ), with B = [[B_xx, 0], [B_yx, B_yy]] and B_yx = H B_xx
+        # (checked by _classic_H).
         # The UKF reformulates the model as
         #   x' = f(x) + w,  w = B_xx v^x ~ N(0, Q_x)
         #   y  = H x  + e,  e = B_yy v^y ~ N(0, R)
@@ -150,21 +150,12 @@ class NonLinear_UKF(PKF):
             _M_nl = _mQ[: self.dim_x, self.dim_x :]
             self._M = _M_nl.copy() if np.any(_M_nl != 0.0) else None
 
-        # For linear models with pairwise A matrix, _hx gives h(x) = A_yx @ x
-        # where A_yx = H_true @ F (classic) or H_true @ A_aug (augmented).
-        # The standard UKF update step applies h to sigma-points representing
-        # x_{k+1|k}, so it needs H_true @ x_{k+1}, not H_true @ F @ x_{k+1}.
-        # H_true is recovered analytically: H_true = A_yx @ inv(F)
-        # where F = A[:dim_x, :dim_x].  This identity holds for both classic
-        # (A_yx = H @ F) and augmented (A_yx = H_aug @ A_pairwise) models.
-        # For nonlinear models (no A attribute), param.h is used directly.
-        self._H_obs: np.ndarray | None = None
-        if hasattr(self.param, "A"):
-            _F_blk = self.param.A[: self.dim_x, : self.dim_x]  # (dim_x, dim_x)
-            _A_yx  = self.param.A[self.dim_x :, : self.dim_x]  # (dim_y, dim_x)
-            with contextlib.suppress(np.linalg.LinAlgError):
-                # singular F — leave self._H_obs as None, fallback to param.h
-                self._H_obs = _A_yx @ np.linalg.inv(_F_blk)   # (dim_y, dim_x)
+        # The h of a linear model is the block of the couple, h(x_n) = A_yx x_n
+        # with A_yx = H F. The update applies the observation matrix to x_{n+1},
+        # so it needs H itself. Nonlinear models (no A) use param.h directly.
+        self._H_obs: np.ndarray | None = (
+            self._classic_H() if hasattr(self.param, "A") else None
+        )
 
         self._check_additive_noise()
 
@@ -177,6 +168,44 @@ class NonLinear_UKF(PKF):
             keep = lam > 1e-12 * max(float(lam.max()), 1.0)
             self._L_noise: np.ndarray = V[:, keep] * np.sqrt(lam[keep])  # (dim_xy, r)
             self._aug_set = cls(dim=self.dim_x + self._L_noise.shape[1], param=self.param)
+
+    def _classic_H(self) -> np.ndarray:
+        """
+        Observation matrix ``H`` of a linear model written on the couple.
+
+        The classic model ``x' = F x + w``, ``y' = H x' + e`` has
+        ``A = [[F, 0], [H F, 0]]`` and ``B = [[B_xx, 0], [H B_xx, B_yy]]``, so
+        ``H [F, B_xx] = [A_yx, B_yx]``. ``H = A_yx inv(F)`` solves it when ``F``
+        is regular; otherwise (e.g. a state that holds a lagged copy) the whole
+        system is solved by least squares.
+
+        Raises
+        ------
+        ParamError
+            If no ``H`` solves the system: the model has no classic form.
+        """
+        dx, A, B = self.dim_x, self.param.A, self.param.B
+        known = np.hstack([A[:dx, :dx], B[:dx, :dx]])
+        target = np.hstack([A[dx:, :dx], B[dx:, :dx]])
+
+        def solves(H: np.ndarray) -> bool:
+            scale = (np.abs(H) @ np.abs(known) + np.abs(target)).max(axis=1, keepdims=True)
+            return bool(np.all(np.abs(H @ known - target) <= 1e-9 * scale))
+
+        if not (A[:, dx:].any() or B[:dx, dx:].any()):
+            try:
+                H = A[dx:, :dx] @ np.linalg.inv(A[:dx, :dx])
+                if solves(H):
+                    return H
+            except np.linalg.LinAlgError:
+                pass
+            H = np.linalg.lstsq(known.T, target.T, rcond=None)[0].T
+            if solves(H):
+                return H
+        raise ParamError(
+            f"{self.__class__.__name__}: this linear model has no classic form "
+            "x' = F x + w, y' = H x' + e. Use Linear_PKF or Linear_PKS (exact)."
+        )
 
     def _augmented_moments(self, x_upd: np.ndarray, P_upd: np.ndarray):
         """
@@ -377,8 +406,7 @@ class NonLinear_UKF(PKF):
                     zeros_y = np.zeros((n_sigma, self.dim_y, 1))
 
                 # Vectorised propagation through h  →  h(σ_i)
-                # Linear models: apply H_true directly (avoids the pairwise A_yx @ x
-                # bias where A_yx = H_true @ F introduces an extra factor F).
+                # Linear models: apply H itself (param.h is A_yx x = H F x).
                 # Nonlinear models: call param.h as usual.
                 if self._H_obs is not None:
                     sigma_h = np.einsum("ij,njk->nik", self._H_obs, sigma_upd)

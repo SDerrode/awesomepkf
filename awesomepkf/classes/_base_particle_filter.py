@@ -20,7 +20,7 @@ import numpy as np
 
 from awesomepkf.classes.pkf import PKF
 from awesomepkf.classes.seed_generator import SeedGenerator
-from awesomepkf.utils.exceptions import ParamError
+from awesomepkf.utils.exceptions import NumericalError, ParamError
 from awesomepkf.utils.numerics import EPS_ABS
 
 logger = logging.getLogger(__name__)
@@ -35,10 +35,9 @@ class _BaseParticleFilter(PKF):
     ----------
     particle_clip : float, optional
         Per-coordinate magnitude cap applied to particles after the
-        stochastic update — both finite over-shoots and (after a
-        ``where(isfinite, ., 0)`` substitution) NaN/Inf values are
-        bounded by ``±particle_clip``. Should be set to roughly the
-        physical scale of the model. Default ``1e6``.
+        stochastic update. It must be larger than any value the state can
+        take: a warning is logged, once per run, when a particle is clipped.
+        Default ``1e6``.
     """
 
     DEFAULT_PARTICLE_CLIP: float = 1e6
@@ -92,6 +91,59 @@ class _BaseParticleFilter(PKF):
             self._randParticles = SeedGenerator(_particle_seed)
         self._cached: dict = {}
         self._consecutive_degeneracies: int = 0
+        self._clip_reported: bool = False
+
+    def _reset_run_state(self) -> None:
+        super()._reset_run_state()
+        self._clip_reported = False
+
+    # =========================
+    # SAFEGUARDS
+    # =========================
+
+    def _drop_non_finite(
+        self, k: int, cloud: np.ndarray, weights: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Give a zero weight to the propagated particles that are NaN or Inf.
+
+        They left the domain of the model. They are moved to the mean of the
+        others, so that every later formula stays finite. A finite cloud and its
+        weights are returned as they are.
+
+        Raises
+        ------
+        NumericalError
+            If no finite particle has a positive weight.
+        """
+        finite = np.isfinite(cloud)
+        if finite.all():
+            return cloud, weights
+        ok = finite.all(axis=(1, 2))
+        logger.warning(
+            "Step %d: NaN/Inf in %d/%d propagated particles — weight set to zero.",
+            k, (~ok).sum(), self.n_particles,
+        )
+        weights = np.where(ok, weights, 0.0)
+        total = weights.sum()
+        if total == 0.0:
+            raise NumericalError(f"Step {k}: no finite particle left after propagation.", step=k)
+        weights /= total
+        cloud = np.where(ok[:, None, None], cloud, 0.0)
+        cloud[~ok] = np.einsum("n,nik->ik", weights, cloud)
+        return cloud, weights
+
+    def _clip(self, k: int, particles: np.ndarray) -> np.ndarray:
+        """Clip to ``±particle_clip``; the first time it acts in a run, say so."""
+        cap = self.particle_clip
+        if not self._clip_reported and (particles.max() > cap or particles.min() < -cap):
+            self._clip_reported = True
+            logger.warning(
+                "Step %d: particles beyond particle_clip=%g are clipped; the estimates are wrong "
+                "if the state can take such values. Pass a larger particle_clip.",
+                k, cap,
+            )
+        return np.clip(particles, -cap, cap)
 
     # =========================
     # RESAMPLING

@@ -811,21 +811,21 @@ class PKF:
 
     def _validate_observed_y(self, k: int, ykp1: np.ndarray) -> None:
         """
-        Reject a NaN observation at an update site.
+        Reject a NaN or infinite observation at an update site.
 
         Only ``Linear_PKF.process_filter`` supports missing observations
         (all-NaN ``y``), and it intercepts them before reaching the update
-        methods. Everywhere else a NaN observation would silently propagate
+        methods. Everywhere else a non-finite observation would silently propagate
         NaN means past the covariance checks, which never involve ``y``.
 
         Raises
         ------
         ParamError
-            If ``ykp1`` contains at least one NaN.
+            If ``ykp1`` contains at least one NaN or Inf.
         """
-        if np.isnan(np.asarray(ykp1, dtype=float)).any():
+        if not np.isfinite(np.asarray(ykp1, dtype=float)).all():
             raise ParamError(
-                f"Step {k}: observation contains NaN. Missing observations "
+                f"Step {k}: observation contains NaN or Inf. Missing observations "
                 f"(all-NaN y) are only supported by Linear_PKF.process_filter."
             )
 

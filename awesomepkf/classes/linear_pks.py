@@ -269,6 +269,7 @@ class _LinearPKSBase(Linear_PKF):
         ``(k, x_true, y_obs)`` triples) for :meth:`_shift_records`, and returns
         ``μ`` of shape ``(R, dim_xy, 1)`` with ``μ[0]=0`` and
         ``μ[n+1] = A μ[n] + G u[n]`` (so the prior ``mz0`` is left unchanged).
+        Raises ``ParamError`` if ``u`` has fewer than ``R - 1`` values.
         """
         if data_generator is not None:
             records = list(data_generator)
@@ -279,12 +280,14 @@ class _LinearPKSBase(Linear_PKF):
             records = self.simulate_N_data(N, u=u_norm)
 
         R = len(records)
+        if len(u_norm) < R - 1:
+            raise ParamError(
+                f"u has {len(u_norm)} values but the data have {R - 1} transitions."
+            )
         G = self.param.G
-        dim_u = G.shape[1]
         mu = np.zeros((R, self.dim_xy, 1))
         for n in range(R - 1):
-            un = u_norm[n] if n < u_norm.shape[0] else np.zeros((dim_u, 1))
-            mu[n + 1] = self._A @ mu[n] + G @ un
+            mu[n + 1] = self._A @ mu[n] + G @ u_norm[n]
 
         self._ctrl_records = records
         return mu

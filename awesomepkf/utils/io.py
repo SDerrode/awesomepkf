@@ -51,7 +51,8 @@ def save_dataframe_to_csv(
     path = Path(filepath)
     path.parent.mkdir(parents=True, exist_ok=True)
     # FIX: bare try/except with raise removed (added nothing)
-    df.to_csv(path, encoding="utf-8", index=index, float_format="%.15f")
+    # Default float format: the shortest text that reads back to the same number.
+    df.to_csv(path, encoding="utf-8", index=index)
 
 
 def data_to_dataframe(
@@ -136,6 +137,7 @@ def read_unknown_file(
     filepath: str,
     nrows_detect: int = 500,
     verbose: int = 0,
+    has_header: bool | None = None,
 ) -> pd.DataFrame:
     """
     Read a data file (CSV, TSV, Parquet, JSON, Excel) robustly.
@@ -151,6 +153,9 @@ def read_unknown_file(
         Number of rows used for delimiter/header sniffing (default ``500``).
     verbose : int, optional
         Verbosity level: ``0`` = silent, ``2`` = detailed (default ``0``).
+    has_header : bool, optional
+        Whether the first line of a text file holds the column names. Guessed
+        from the first rows when ``None`` (default); empty cells can mislead the guess.
 
     Returns
     -------
@@ -188,15 +193,16 @@ def read_unknown_file(
         try:
             dialect = csv.Sniffer().sniff(sample, delimiters=",;\t| ")
             sep = dialect.delimiter
-            has_header = csv.Sniffer().has_header(sample)
+            if has_header is None:
+                has_header = csv.Sniffer().has_header(sample)
         except csv.Error:
-            sep = None
-            has_header = True
+            sep = ","
+            has_header = has_header is not False
 
-        header = 0 if has_header else None
-        if sep is None:
-            return pd.read_csv(path, header=header, encoding=encoding)
-        return pd.read_csv(path, sep=sep, header=header, encoding=encoding)
+        return pd.read_csv(
+            path, sep=sep, header=0 if has_header else None, encoding=encoding,
+            float_precision="round_trip",
+        )
 
     raise ValueError(f"Unrecognised file format: {ext}")
 
@@ -302,7 +308,8 @@ def file_data_generator(
     ValueError
         If ``dim_x`` or ``dim_y`` do not match the X / Y columns, or X has NaN.
     """
-    df = read_unknown_file(filename, verbose=verbose)
+    # Columns are picked by name below, so the first line must hold the names.
+    df = read_unknown_file(filename, verbose=verbose, has_header=True)
     # Columns are picked by name, never by position: a time or index column,
     # or Y written before X, used to shift every value into the wrong slot.
     x_cols = [c for c in df.columns if str(c).startswith("X")]
