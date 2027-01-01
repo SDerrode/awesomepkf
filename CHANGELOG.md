@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.0] - 2027-01-01
+
 Results change for the cases below. On the shipped models:
 - The sigma-point filters on `model_x1_y1_LotkaVolterra_augmented` no longer stop on a covariance (up to 12 runs in
   30 did with N = 500), and their estimates can change visibly on long records. A run of 1000 steps can still stop
