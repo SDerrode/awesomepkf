@@ -209,7 +209,10 @@ def chol_psd(P: np.ndarray) -> np.ndarray:
     as 0, but only if ``P`` is refused otherwise.
     """
     try:
-        return np.linalg.cholesky(P)
+        L = np.linalg.cholesky(P)
+        if not np.isfinite(L).all():  # OpenBLAS returns NaN without an error
+            raise LinAlgError("matrix must not contain infs or NaNs")
+        return L
     except LinAlgError:
         # the filters have checked P against the variances it came from, which can be far larger
         s, w, V = _psd_eigh(P, slack=1e-6)
