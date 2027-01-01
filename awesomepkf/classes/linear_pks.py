@@ -30,13 +30,14 @@ from collections.abc import Iterator
 from typing import ClassVar
 
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve
+from scipy.linalg import LinAlgError
 
 from awesomepkf.classes.linear_pkf import Linear_PKF
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
+from awesomepkf.utils.numerics import cho_factor, cho_solve
 
 # NOTE: ParamError, InvertibilityError, NumericalError and StepValidationError
 # may propagate from the inherited forward pass (cf. Linear_PKF.process_filter);

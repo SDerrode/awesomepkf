@@ -1,8 +1,6 @@
 import argparse
 import sys
 
-from awesomepkf.base_classes.simulator_linear import LinearDataSimulator
-from awesomepkf.base_classes.simulator_nonlinear import NonLinearDataSimulator
 from awesomepkf.utils.parser import add_arguments
 
 # =============================================================
@@ -82,6 +80,8 @@ def run() -> None:
         )
 
     if args.linear_model_name:
+        from awesomepkf.base_classes.simulator_linear import LinearDataSimulator
+
         simulator = LinearDataSimulator(
             model_name=args.linear_model_name,
             N=args.N,
@@ -92,6 +92,8 @@ def run() -> None:
         )
 
     elif args.nonlinear_model_name:
+        from awesomepkf.base_classes.simulator_nonlinear import NonLinearDataSimulator
+
         simulator = NonLinearDataSimulator(
             model_name=args.nonlinear_model_name,
             N=args.N,

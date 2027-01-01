@@ -20,7 +20,6 @@ from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.classes.sigma_points_set import SigmaPointsSet
 from awesomepkf.models.linear import ModelFactoryLinear
-from awesomepkf.models.nonlinear import ModelFactoryNonLinear
 from awesomepkf.utils.exceptions import FilterError, ParamError, PKFError
 from awesomepkf.utils.io import file_data_generator
 from awesomepkf.utils.plot_settings import WINDOW
@@ -184,6 +183,11 @@ class FilterRunner(BaseRunner):
         return self.spec.filter_class(**kwargs)
 
     def _get_model_factory(self):
+        # A linear model never touches the nonlinear factory: leave sympy unloaded for it.
+        if self.model_name in ModelFactoryLinear.list_models():
+            return ModelFactoryLinear, ModelFactoryLinear
+        from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+
         return ModelFactoryLinear, ModelFactoryNonLinear
 
     def _get_param_class(self):

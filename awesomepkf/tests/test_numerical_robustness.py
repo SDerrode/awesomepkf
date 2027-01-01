@@ -176,3 +176,39 @@ class TestCovarianceRegularisationTrace:
     def test_well_posed_run_records_nothing(self, rts):
         rts.process_N_data_smoother(N=100)
         assert rts.covariance_regularisations == []
+
+
+@pytest.mark.parametrize("n", [1, 2, 5, 12])
+def test_thin_cholesky_solve_equals_scipy(n):
+    """``utils.numerics`` calls the LAPACK routines of scipy without its wrappers."""
+    import scipy.linalg as sl
+
+    from awesomepkf.utils.numerics import cho_factor, cho_solve
+
+    rng = np.random.default_rng(n)
+    L = rng.normal(size=(n, n))
+    S, B = L @ L.T + np.eye(n), rng.normal(size=(n, 3))
+    np.testing.assert_allclose(cho_solve(cho_factor(S), B), sl.cho_solve(sl.cho_factor(S), B), rtol=1e-12)
+    with pytest.raises(sl.LinAlgError):
+        cho_factor(-S)
+    with pytest.raises(ValueError, match="infs or NaNs"):
+        cho_factor(np.full((n, n), np.nan))
+    with pytest.raises(ValueError, match="infs or NaNs"):
+        cho_solve(cho_factor(S), np.full((n, 1), np.inf))
+
+
+@pytest.mark.parametrize("cond, valid", [(1e3, True), (1e9, True), (1e11, True), (1e18, False)])
+def test_fast_invertibility_check_agrees_with_the_report(cond, valid):
+    from awesomepkf.classes.linear_pkf import Linear_PKF
+    from awesomepkf.models.linear import ModelFactoryLinear
+    from awesomepkf.utils.exceptions import InvertibilityError
+
+    q, _ = np.linalg.qr(np.random.default_rng(0).normal(size=(3, 3)))
+    M = (q * np.array([1.0, cond**-0.5, 1.0 / cond])) @ q.T
+    flt = Linear_PKF(ParamLinear.from_model(ModelFactoryLinear.create("model_x2_y2_AQ_pairwise")))
+    assert InvertibleMatrix(M).check().is_valid is valid
+    if valid:
+        assert flt._check_invertible(M, 1)
+    else:
+        with pytest.raises(InvertibilityError):
+            flt._check_invertible(M, 1)

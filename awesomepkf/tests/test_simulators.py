@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pickle
+from types import SimpleNamespace
+
 import matplotlib as mpl
 
 # Ensure plot tests run headless (no display).
@@ -13,6 +16,9 @@ import pytest
 from awesomepkf.base_classes.simulator_linear import LinearDataSimulator
 from awesomepkf.base_classes.simulator_nonlinear import NonLinearDataSimulator
 from awesomepkf.classes.history_tracker import HistoryTracker
+from awesomepkf.classes.linear_pkf import Linear_PKF
+from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.models.linear import ModelFactoryLinear
 from awesomepkf.utils.exceptions import ParamError
 
 SEED = 42
@@ -258,3 +264,43 @@ class TestHistoryTrackerPlot:
         loaded = HistoryTracker.load_pickle(path)
         assert len(loaded) == 20
         assert loaded.last()["k"] == 19
+
+    def test_pickle_gives_back_the_same_records(self, tmp_path):
+        """Columns are stacked on disk; gaps (None), 0-d arrays and changing shapes must survive."""
+        tracker = HistoryTracker()
+        for k in range(4):
+            tracker.record(k=k, x=np.full((2, 1), k + 0.5), i=None if k == 2 else np.ones((1, 1)),
+                           zero_d=np.array(float(k)), grows=np.zeros(k))
+        path = str(tmp_path / "hist.pkl")
+        tracker.save_pickle(path)
+        for old, new in zip(tracker, HistoryTracker.load_pickle(path), strict=True):
+            assert list(old) == list(new)
+            for key, v in old.items():
+                assert type(new[key]) is type(v)
+                np.testing.assert_array_equal(new[key], v)
+
+    def test_pickle_written_before_the_columnar_format(self, tmp_path):
+        records = [{"k": 0, "x": np.ones((1, 1))}, {"k": 1, "x": np.zeros((1, 1))}]
+        path = tmp_path / "old.pkl"
+        path.write_bytes(pickle.dumps(records))
+        assert list(HistoryTracker.load_pickle(str(path))) == records
+
+
+@pytest.mark.parametrize("name", ["model_x2_y2_AQ_pairwise", "model_x2_y2_AQ_augmented"])
+def test_simulated_noise_is_numpy_s_multivariate_normal(name):
+    """The simulator factors mQ once; the draws must stay those of ``rng.multivariate_normal``."""
+    p = ParamLinear.from_model(ModelFactoryLinear.create(name))
+    rng = np.random.default_rng(SEED)
+    flt = Linear_PKF(p, sKey=SEED)
+    flt._PKF__randSimulation = SimpleNamespace(rng=np.random.default_rng(SEED))
+    sim = flt.simulate_N_data(20)
+    n = p.dim_x if p.augmented else p.dim_xy
+    rng.multivariate_normal(p.mz0[:n, 0], p.Pz0[:n, :n])
+    z = np.vstack(sim[0][1:])
+    for _, x, y in sim[1:]:
+        w = np.zeros((p.dim_xy, 1))
+        w[:n, 0] = rng.multivariate_normal(np.zeros(n), p.mQ[:n, :n])
+        if p.augmented:
+            w[n:] = w[n - p.dim_y:n]
+        z = p.g(z, w, 1)
+        np.testing.assert_allclose(np.vstack((x, y)), z, atol=1e-12)

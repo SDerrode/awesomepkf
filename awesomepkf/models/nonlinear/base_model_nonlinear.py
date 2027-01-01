@@ -201,11 +201,11 @@ class BaseModelNonLinear:
                 # One call for the whole batch: build_args(slice) passes each
                 # symbol as an (N,) column; constant entries come back scalar.
                 N = x.shape[0]
-                cols = [
-                    np.broadcast_to(np.asarray(v, dtype=float), (N,))
-                    for v in lambda_fn(*build_args(slice(None)))
-                ]
-                return np.stack(cols, axis=1).reshape(N, *output_shape)
+                vals = lambda_fn(*build_args(slice(None)))
+                out = np.empty((N, len(vals)))
+                for j, v in enumerate(vals):
+                    out[:, j] = v  # an (N,) column, or a scalar when constant
+                return out.reshape(N, *output_shape)
         except FloatingPointError as e:
             raise NumericalError(
                 f"[{self.__class__.__name__}] {label}: numerical error: {e}"

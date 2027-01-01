@@ -7,7 +7,10 @@ from collections.abc import Generator
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
+
+from awesomepkf.utils.lazy import lazy_import
+
+pd = lazy_import("pandas")
 
 __all__ = [
     "data_to_dataframe",

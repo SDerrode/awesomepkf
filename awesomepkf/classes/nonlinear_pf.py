@@ -244,6 +244,9 @@ class NonLinear_PF(_BaseParticleFilter):
 
         yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
 
+        zeros_obs_noise = np.zeros((self.n_particles, self.dim_y, 1))
+        debug = logger.isEnabledFor(logging.DEBUG)
+
         # --- Main loop ---
         while N is None or step.k < N:
 
@@ -271,8 +274,10 @@ class NonLinear_PF(_BaseParticleFilter):
                 particles_current, process_noise, self.dt
             )  # (N, dim_x, 1)
 
-            if np.any(~np.isfinite(particles_propagated)):
-                bad = (~np.isfinite(particles_propagated)).any(axis=(1, 2))
+            finite = np.isfinite(particles_propagated)
+            all_finite = bool(finite.all())
+            if not all_finite:
+                bad = (~finite).any(axis=(1, 2))
                 logger.warning(
                     f"Step {new_k}: particles_propagated NaN/Inf "
                     f"in {bad.sum()}/{self.n_particles} particles"
@@ -291,9 +296,6 @@ class NonLinear_PF(_BaseParticleFilter):
             # =========================
             # LIKELIHOOD WEIGHTING — p(y_{k+1} | x_i^{k+1}) = N(y; h(x_i, 0), R)
             # =========================
-            zeros_obs_noise = np.tile(
-                self.zeros_dim_xy_1[self.dim_x :], (self.n_particles, 1, 1)
-            )  # (N, dim_y, 1)
             hx = self.param.h(
                 particles_propagated, zeros_obs_noise, self.dt
             )  # (N, dim_y, 1)
@@ -325,14 +327,15 @@ class NonLinear_PF(_BaseParticleFilter):
             particles_current = particles_propagated
 
             # Clip diverging particles
-            n_clipped = np.sum(
-                ~np.isfinite(particles_current)
-                | (np.abs(particles_current) > self.particle_clip)
+            n_clipped = (
+                np.sum(~finite | (np.abs(particles_current) > self.particle_clip))
+                if debug
+                else 0
             )
+            if not all_finite:
+                particles_current = np.where(finite, particles_current, 0.0)
             particles_current = np.clip(
-                np.where(np.isfinite(particles_current), particles_current, 0.0),
-                -self.particle_clip,
-                self.particle_clip,
+                particles_current, -self.particle_clip, self.particle_clip
             )
 
             # =========================
@@ -347,18 +350,18 @@ class NonLinear_PF(_BaseParticleFilter):
             PXXkp1_update: np.ndarray = (weights[:, None] * dx).T @ dx
             self._check_covariance(PXXkp1_update, step.k, name="PXXkp1_update")
 
-            ess_before_resample = 1.0 / np.sum(weights**2)
-            logger.debug(
-                f"Step {new_k}: ESS={ess_before_resample:.1f}/{self.n_particles}, "
-                f"n_clipped={n_clipped}, "
-                f"max_innov={np.abs(innovations).max():.3g}, "
-                f"Xupdate={Xkp1_update.flatten()}"
-            )
+            ess: float = 1.0 / np.sum(weights**2)
+            if debug:
+                logger.debug(
+                    f"Step {new_k}: ESS={ess:.1f}/{self.n_particles}, "
+                    f"n_clipped={n_clipped}, "
+                    f"max_innov={np.abs(innovations).max():.3g}, "
+                    f"Xupdate={Xkp1_update.flatten()}"
+                )
 
             # =========================
             # RESAMPLING
             # =========================
-            ess: float = 1.0 / np.sum(weights**2)
             if ess < self.resample_threshold * self.n_particles:
                 indexes = self.resample(weights, self.resample_method)
                 particles_current = particles_current[indexes]

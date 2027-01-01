@@ -257,10 +257,9 @@ class SetWAN2000(SigmaPointsSet, key="wan2000"):
 
         sigma: np.ndarray = np.empty((self.nbSigmaPoint, self.dim, 1))
         sigma[0] = x
-        for i in range(self.dim):
-            delta = self.gamma * sqrt_P[:, i].reshape(-1, 1)
-            sigma[2 * i + 1] = x + delta
-            sigma[2 * i + 2] = x - delta
+        delta = self.gamma * sqrt_P.T  # row i = gamma * column i of sqrt_P
+        sigma[1::2, :, 0] = x[:, 0] + delta
+        sigma[2::2, :, 0] = x[:, 0] - delta
         return sigma
 
 
@@ -340,10 +339,9 @@ class SetCPKF(SigmaPointsSet, key="cpkf"):
         sqrt_P: np.ndarray = self._chol(P)
 
         sigma: np.ndarray = np.empty((self.nbSigmaPoint, self.dim, 1))
-        for i in range(self.dim):
-            delta = self.gamma * sqrt_P[:, i].reshape(-1, 1)
-            sigma[2 * i] = x + delta
-            sigma[2 * i + 1] = x - delta
+        delta = self.gamma * sqrt_P.T  # row i = gamma * column i of sqrt_P
+        sigma[0::2, :, 0] = x[:, 0] + delta
+        sigma[1::2, :, 0] = x[:, 0] - delta
         return sigma
 
 
@@ -430,6 +428,8 @@ class SetLERNER2002(SigmaPointsSet, key="lerner2002"):
         self.Wc: np.ndarray = np.copy(self.Wm)
 
         self.gamma: float = np.sqrt(3.0)
+        # Column pairs (i < j) of the cross points
+        self._pair_i, self._pair_j = np.triu_indices(self.dim, 1)
 
     def _sigma_point(self, x: np.ndarray, P: np.ndarray) -> np.ndarray:
         """
@@ -458,36 +458,26 @@ class SetLERNER2002(SigmaPointsSet, key="lerner2002"):
         x = self._as_column(x)
         sqrt_P: np.ndarray = self._chol(P)
 
-        # Central point
-        sigma = [x.copy()]
+        n = self.dim
+        x0 = x[:, 0]
+        sigma: np.ndarray = np.empty((self.nbSigmaPoint, n, 1))
+        sigma[0] = x  # central point
 
-        # Axial points — one pair per eigenvector column
-        for i in range(self.dim):
-            delta = self.gamma * sqrt_P[:, i].reshape(self.dim, 1)
-            sigma.append(x + delta)
-            sigma.append(x - delta)
+        # Axial points — one pair per column of sqrt_P (rows of sqrt_P.T)
+        delta = self.gamma * sqrt_P.T
+        sigma[1 : 2 * n + 1 : 2, :, 0] = x0 + delta
+        sigma[2 : 2 * n + 1 : 2, :, 0] = x0 - delta
 
-        # Cross points — pairwise sums and differences of eigenvector columns
-        delta_plus: np.ndarray = np.empty((self.dim, 1))
-        delta_minus: np.ndarray = np.empty((self.dim, 1))
-
-        for i in range(self.dim):
-            col_i = sqrt_P[:, i]
-            for j in range(i + 1, self.dim):
-                col_j = sqrt_P[:, j]
-
-                np.add(col_i, col_j, out=delta_plus[:, 0])
-                delta_plus *= self.gamma
-
-                np.subtract(col_i, col_j, out=delta_minus[:, 0])
-                delta_minus *= self.gamma
-
-                sigma.append(x + delta_plus)
-                sigma.append(x - delta_plus)
-                sigma.append(x + delta_minus)
-                sigma.append(x - delta_minus)
-
-        return np.array(sigma)
+        # Cross points — sums and differences of every pair of columns (i < j)
+        i, j = self._pair_i, self._pair_j
+        delta_plus = (sqrt_P.T[i] + sqrt_P.T[j]) * self.gamma
+        delta_minus = (sqrt_P.T[i] - sqrt_P.T[j]) * self.gamma
+        cross = sigma[2 * n + 1 :, :, 0]
+        cross[0::4] = x0 + delta_plus
+        cross[1::4] = x0 - delta_plus
+        cross[2::4] = x0 + delta_minus
+        cross[3::4] = x0 - delta_minus
+        return sigma
 
 
 class SetIto2000(SigmaPointsSet, key="ito2000"):
@@ -599,7 +589,5 @@ class SetIto2000(SigmaPointsSet, key="ito2000"):
         x = self._as_column(x)
         sqrt_P: np.ndarray = self._chol(P)
 
-        sigma: np.ndarray = np.empty((self.nbSigmaPoint, self.dim, 1))
-        for idx, xi in enumerate(self.Xi):
-            sigma[idx] = x + (sqrt_P @ xi).reshape(self.dim, 1)
-        return sigma
+        # One batched product: the same matrix-vector products as a loop over Xi.
+        return x + np.matmul(sqrt_P, self.Xi[:, :, None])

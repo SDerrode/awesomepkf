@@ -29,6 +29,8 @@ COND_FAIL : float
 """
 
 import numpy as np
+from scipy.linalg import LinAlgError
+from scipy.linalg.lapack import dpotrf, dpotrs
 
 __all__ = [
     "COND_FAIL",
@@ -83,3 +85,34 @@ COND_WARN: float = 1e12
 
 # Above COND_FAIL: matrix is critically ill-conditioned — apply regularisation
 COND_FAIL: float = 1e30
+
+
+# ---------------------------------------------------------------------------
+# Cholesky solve for the small matrices of the time loops
+# ---------------------------------------------------------------------------
+# Same LAPACK calls (and so the same bits) as scipy.linalg.cho_factor / cho_solve,
+# without their argument handling, which costs about ten times the factorisation
+# itself on a matrix of size 1 to 12.
+def cho_factor(a: np.ndarray) -> tuple[np.ndarray, bool]:
+    """Cholesky factor of a real symmetric positive definite matrix, as ``(c, lower)``."""
+    a = np.asarray(a, dtype=float)
+    if a.ndim != 2 or a.shape[0] != a.shape[1]:
+        raise ValueError(f"expected a square matrix, got shape {a.shape}")
+    if not np.isfinite(a).all():
+        raise ValueError("array must not contain infs or NaNs")
+    c, info = dpotrf(a, lower=False, clean=False)
+    if info != 0:
+        raise LinAlgError(f"{info}-th leading minor of the array is not positive definite")
+    return c, False
+
+
+def cho_solve(c_and_lower: tuple[np.ndarray, bool], b: np.ndarray) -> np.ndarray:
+    """Solve ``a x = b`` from the factor returned by :func:`cho_factor`."""
+    c, lower = c_and_lower
+    b = np.asarray(b, dtype=float)
+    if not np.isfinite(b).all():
+        raise ValueError("array must not contain infs or NaNs")
+    x, info = dpotrs(c, b, lower=lower)
+    if info != 0:
+        raise ValueError(f"illegal value in argument {-info} of potrs")
+    return x

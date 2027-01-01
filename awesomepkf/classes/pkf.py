@@ -2,19 +2,19 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Generator
 from dataclasses import dataclass
 
 # Third-party
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve
+from scipy.linalg import LinAlgError
 
 # Local imports
 from awesomepkf.classes.history_tracker import HistoryTracker
 from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, InvertibleMatrix
 from awesomepkf.classes.matrix_diagnostics.tolerances import (
     CovarianceTolerances,
-    InvertibleTolerances,
 )
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
@@ -27,10 +27,14 @@ from awesomepkf.utils.exceptions import (
     ParamError,
     StepValidationError,
 )
+from awesomepkf.utils.numerics import cho_factor, cho_solve
 
 logger = logging.getLogger(__name__)
 _COV_TOL = CovarianceTolerances()  # the defaults CovarianceMatrix uses
-_INV_TOL = InvertibleTolerances()  # the defaults InvertibleMatrix uses
+# Below this condition number the report on an invertible matrix cannot FAIL: it does so
+# only at cond >= condition_fail (~4.5e15) or normalised determinant <= det_fail (1e-15),
+# and that determinant is >= 1 / cond.
+_INV_FAST_COND = 1e12
 
 __all__ = ["PKF", "PKFStep"]
 
@@ -396,31 +400,27 @@ class PKF:
         yield k, Xkp1_simul, Ykp1_simul
 
         # Subsequent steps — propagate state and sample process noise
-        zerosvector_xy = np.zeros(self.dim_xy)
-        zerosvector_x = np.zeros(self.dim_x)
         noise_z = np.zeros((self.dim_xy, 1))
+        # Factor the noise covariance once (a change of param.mQ during the
+        # simulation is not followed). Same draws as rng.multivariate_normal(0, cov),
+        # which redoes this SVD at every call.
+        rng = self.__randSimulation.rng
+        n_w = self.dim_x if self.param.augmented else self.dim_xy
+        cov_w = np.asarray(self.param.mQ, dtype=float)[:n_w, :n_w]
+        rng.multivariate_normal(np.zeros(n_w), cov_w, size=0)  # numpy's own validity warning, once
+        u_w, s_w, _ = np.linalg.svd(cov_w)
+        factor_T = (u_w * np.sqrt(s_w)).T
 
         while N is None or k < N:
 
             # ── Noise sampling ───────────────────────────────────────────────
+            noise_z[:n_w, 0] = (rng.standard_normal((1, n_w)) @ factor_T)[0]
             if self.param.augmented:
-                # State noise only (dim_x components)
-                noise_z[: self.dim_x, 0] = (
-                    self.__randSimulation.rng.multivariate_normal(
-                        mean=zerosvector_x,
-                        cov=self.param.mQ[: self.dim_x, : self.dim_x],
-                    )
-                )
                 # Observation noise = last dim_y components of the state noise
                 # (augmented model: v^y is a function of v^x)
                 noise_z[self.dim_x :, 0] = noise_z[
                     self.dim_x - self.dim_y : self.dim_x, 0
                 ]
-            else:
-                noise_z[:, 0] = self.__randSimulation.rng.multivariate_normal(
-                    mean=zerosvector_xy,
-                    cov=self.param.mQ,
-                )
 
             # ── Propagation ──────────────────────────────────────────────────
             Zkp1_simul = self.param.g(Zkp1_simul, noise_z, self.dt)
@@ -430,7 +430,7 @@ class PKF:
                 Zkp1_simul = Zkp1_simul + G @ u_norm[k]
 
             # ── Emission ─────────────────────────────────────────────────────
-            Xkp1_simul, Ykp1_simul = np.split(Zkp1_simul, [self.dim_x])
+            Xkp1_simul, Ykp1_simul = Zkp1_simul[: self.dim_x], Zkp1_simul[self.dim_x :]
             k += 1
             yield k, Xkp1_simul, Ykp1_simul
 
@@ -470,7 +470,9 @@ class PKF:
         """
         # Cheap NaN/Inf guard — applies to ALL models, including augmented:
         # a NaN/Inf entry is always a real numerical failure that must surface.
-        if not np.all(np.isfinite(mat)):
+        # The largest |entry| is NaN or Inf exactly when some entry is.
+        scale = np.abs(mat).max()
+        if not math.isfinite(scale):
             raise CovarianceError(
                 f"Step {k}: {name} contains NaN or Inf entries.",
                 matrix_name=name,
@@ -486,12 +488,17 @@ class PKF:
         # never invalidates it). Building the full report took most of the
         # filter's time.
         tol = _COV_TOL
-        scale = np.max(np.abs(mat))
+        if mat.size == 1:
+            # 1 x 1: symmetric, and its eigenvalue is the entry itself
+            value = mat.flat[0]
+            if value > tol.diagonal_fail and value > tol.eigenvalue_fail:
+                return
+        mat_T = mat.T
         if (
             scale > 0
-            and np.max(np.abs(mat - mat.T)) / scale <= tol.symmetry_fail
-            and np.all(np.diag(mat) > tol.diagonal_fail)
-            and np.linalg.eigvalsh(0.5 * (mat + mat.T))[0] > tol.eigenvalue_fail
+            and np.abs(mat - mat_T).max() / scale <= tol.symmetry_fail
+            and mat.diagonal().min() > tol.diagonal_fail
+            and np.linalg.eigvalsh(0.5 * (mat + mat_T))[0] > tol.eigenvalue_fail
         ):
             return
 
@@ -561,12 +568,17 @@ class PKF:
         InvertibilityError
             If the matrix is not invertible (FAIL status).
         """
-        # Fast path: below condition_warn no check of the full report can FAIL
+        # Fast path: below _INV_FAST_COND no check of the full report can FAIL
         # (Hadamard ratio >= 1/cond > det_fail, relative residual ~ n eps << residual_fail,
         # full numerical rank), so the verdict is the same at a fraction of the cost.
         if mat.ndim == 2 and mat.shape[0] == mat.shape[1]:
+            if mat.size == 1:
+                # 1 x 1: the only singular value is |entry|, the condition number is 1
+                value = mat.flat[0]
+                if math.isfinite(value) and value != 0:
+                    return True
             sv = np.linalg.svd(mat, compute_uv=False)
-            if np.all(np.isfinite(sv)) and sv[-1] > 0 and sv[0] < _INV_TOL.condition_warn * sv[-1]:
+            if np.all(np.isfinite(sv)) and sv[-1] > 0 and sv[0] < _INV_FAST_COND * sv[-1]:
                 return True
 
         report = InvertibleMatrix(mat).check()
@@ -735,7 +747,7 @@ class PKF:
         """
         self._validate_observed_y(k, ykp1)
 
-        Xkp1_predict, Ykp1_predict = np.split(Zkp1_predict, [self.dim_x])
+        Xkp1_predict, Ykp1_predict = Zkp1_predict[: self.dim_x], Zkp1_predict[self.dim_x :]
         PXXkp1_predict = Pkp1_predict[: self.dim_x, : self.dim_x]
         PXYkp1_predict = Pkp1_predict[: self.dim_x, self.dim_x :]
         _PYXkp1_predict = Pkp1_predict[self.dim_x :, : self.dim_x]
@@ -777,11 +789,11 @@ class PKF:
                 ykp1=ykp1.copy(),
                 Xkp1_predict=Xkp1_predict.copy(),
                 PXXkp1_predict=PXXkp1_predict.copy(),
-                ikp1=ikp1.copy(),
-                Skp1=Skp1.copy(),
-                Kkp1=Kkp1.copy(),
-                Xkp1_update=Xkp1_update.copy(),
-                PXXkp1_update=PXXkp1_update_Joseph.copy(),
+                ikp1=ikp1,  # these five arrays were created in this call
+                Skp1=Skp1,
+                Kkp1=Kkp1,
+                Xkp1_update=Xkp1_update,
+                PXXkp1_update=PXXkp1_update_Joseph,
             )
         except (ValueError, LinAlgError) as e:
             raise StepValidationError(

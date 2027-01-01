@@ -10,8 +10,11 @@ from __future__ import annotations
 import pickle
 from collections.abc import Iterator
 from dataclasses import fields, is_dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 from awesomepkf.classes.history_tracker._metrics_mixin import _MetricsMixin
 from awesomepkf.classes.history_tracker._plot_mixin import _PlotMixin
@@ -21,6 +24,37 @@ from awesomepkf.utils.lazy import lazy_import
 pd = lazy_import("pandas")
 
 __all__ = ["HistoryTracker"]
+
+
+@cache
+def _field_names(cls: type) -> tuple[str, ...]:
+    """Field names of a step class (one look-up per class, not per step)."""
+    return tuple(f.name for f in fields(cls))
+
+
+def _pack(history: list[dict[str, Any]]) -> Any:
+    """Stack each column of same-shape arrays into one array (one pickled object per column, not per step)."""
+    keys = list(history[0]) if history else []
+    if not keys or any(list(rec) != keys for rec in history):
+        return history
+    cols = {}
+    for k in keys:
+        vals = [rec[k] for rec in history]
+        v0 = vals[0]
+        # 0-d arrays stay as they are: iterating over a stack would return numpy scalars
+        same = isinstance(v0, np.ndarray) and v0.ndim > 0 and all(
+            isinstance(v, np.ndarray) and v.shape == v0.shape and v.dtype == v0.dtype for v in vals
+        )
+        cols[k] = np.stack(vals) if same else vals
+    return {"__columns__": cols}
+
+
+def _unpack(data: Any) -> Any:
+    """Inverse of :func:`_pack`; a plain list (files written before the columnar format) is returned as is."""
+    if isinstance(data, dict) and "__columns__" in data:
+        cols = {k: (list(v) if isinstance(v, np.ndarray) else v) for k, v in data["__columns__"].items()}
+        return [dict(zip(cols, row, strict=True)) for row in zip(*cols.values(), strict=True)]
+    return data
 
 
 class HistoryTracker(_PlotMixin, _MetricsMixin):
@@ -87,7 +121,7 @@ class HistoryTracker(_PlotMixin, _MetricsMixin):
             # no record is edited in place (smoothers reassign), so a deep copy
             # (``asdict``) only duplicated fresh arrays.
             step = args[0]
-            self._history.append({f.name: getattr(step, f.name) for f in fields(step)})
+            self._history.append({name: getattr(step, name) for name in _field_names(type(step))})
         else:
             if not all(isinstance(k, str) for k in kwargs):
                 raise TypeError("All keys must be strings.")
@@ -161,7 +195,7 @@ class HistoryTracker(_PlotMixin, _MetricsMixin):
         if p.parent != Path():
             p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("wb") as f:
-            pickle.dump(self._history, f)
+            pickle.dump(_pack(self._history), f, protocol=pickle.HIGHEST_PROTOCOL)
 
     @classmethod
     def load_pickle(cls, path: str) -> HistoryTracker:
@@ -196,7 +230,7 @@ class HistoryTracker(_PlotMixin, _MetricsMixin):
             raise FileNotFoundError(f"File not found: {path}")
         # pickle is intentional — caller responsibility (see docstring warning).
         with p.open("rb") as f:
-            data = pickle.load(f)
+            data = _unpack(pickle.load(f))
         if not isinstance(data, list):
             raise TypeError("The file does not contain a list of records.")
         tracker = cls()

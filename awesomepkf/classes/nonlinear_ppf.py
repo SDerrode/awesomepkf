@@ -275,28 +275,28 @@ class NonLinear_PPF(_BaseParticleFilter):
 
         yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
 
+        # Buffers and constants reused at every step
+        z_all = np.empty((self.n_particles, self.dim_xy, 1))
+        zeros_tiled = np.zeros((self.n_particles, self.dim_xy, 1))
+        P_prime_x = self._cached["L"] @ self._cached["L"].T
+        debug = logger.isEnabledFor(logging.DEBUG)
+
         # --- Subsequent steps ---------------------------------------------------------
         while N is None or step.k < N:
 
-            particles_previous = particles_current.copy()
+            particles_previous = particles_current
 
             # =========================
             # PROPAGATION via g (vectorised)
             # =========================
-            # particles_previous : (n_particles, dim_x, 1)
-            # step.ykp1 : (dim_y, 1)  →  to be tiled to form z : (n_particles, dim_xy, 1)
-            ykp1_tiled = np.tile(step.ykp1, (self.n_particles, 1, 1))  # (N, dim_y, 1)
-            z_all = np.concatenate(
-                [particles_previous, ykp1_tiled], axis=1
-            )  # (N, dim_xy, 1)
-            zeros_tiled = np.tile(
-                self.zeros_dim_xy_1, (self.n_particles, 1, 1)
-            )  # (N, dim_xy, 1)
+            # z = (particles, y_k) : (n_particles, dim_xy, 1)
+            z_all[:, : self.dim_x] = particles_previous
+            z_all[:, self.dim_x :] = step.ykp1  # broadcasts over the particles
 
             muxy = self.param.g(z_all, zeros_tiled, self.dt)  # (N, dim_xy, 1)
 
             # DEBUG — muxy verification
-            if np.any(~np.isfinite(muxy)):
+            if debug and np.any(~np.isfinite(muxy)):
                 bad = (~np.isfinite(muxy)).any(axis=(1, 2))
                 logger.debug(
                     "Step %d: muxy NaN/Inf in %d/%d particles",
@@ -368,31 +368,32 @@ class NonLinear_PPF(_BaseParticleFilter):
             # the finite particles (previously replaced by 0, which biased the
             # posterior toward the origin). If no particle is finite, fall back
             # to the previous Xkp1_predict (also unbiased w.r.t. the prior).
-            finite_mask = np.isfinite(particles_current).all(axis=(1, 2))
-            n_clipped = int(np.sum(
-                ~np.isfinite(particles_current)
-                | (np.abs(particles_current) > self.particle_clip)
-            ))
-            if finite_mask.any():
-                replacement = np.median(
-                    particles_current[finite_mask], axis=0
-                )  # (dim_x, 1)
-            else:
-                logger.warning(
-                    "Step %d: every particle is non-finite — falling back to "
-                    "previous predicted mean.",
-                    new_k,
-                )
-                replacement = Xkp1_predict
-            bad_mask = ~np.isfinite(particles_current).all(axis=(1, 2))
-            if bad_mask.any():
-                particles_current[bad_mask] = replacement
+            finite = np.isfinite(particles_current)
+            n_clipped = (
+                int(np.sum(~finite | (np.abs(particles_current) > self.particle_clip)))
+                if debug
+                else 0
+            )
+            if not finite.all():  # rare: the median is only needed here
+                finite_mask = finite.all(axis=(1, 2))
+                if finite_mask.any():
+                    replacement = np.median(
+                        particles_current[finite_mask], axis=0
+                    )  # (dim_x, 1)
+                else:
+                    logger.warning(
+                        "Step %d: every particle is non-finite — falling back to "
+                        "previous predicted mean.",
+                        new_k,
+                    )
+                    replacement = Xkp1_predict
+                particles_current[~finite_mask] = replacement
             particles_current = np.clip(
                 particles_current, -self.particle_clip, self.particle_clip
             )
 
             # DEBUG — particles_current verification
-            if np.any(~np.isfinite(particles_current)):
+            if debug and np.any(~np.isfinite(particles_current)):
                 bad = (~np.isfinite(particles_current)).any(axis=(1, 2))
                 logger.debug(
                     "Step %d: particles_current NaN/Inf in %d/%d particles",
@@ -429,7 +430,6 @@ class NonLinear_PPF(_BaseParticleFilter):
             var_between = (weights[:, None] * dx_mu).T @ dx_mu  # (dim_x, dim_x)
 
             # Intra-particle variance = P'_x (constant, analytical)
-            P_prime_x = self._cached["L"] @ self._cached["L"].T
 
             # Final (exact Rao-Blackwell formula): total variance = between
             # (variance of conditional means) + within (P'_x).
@@ -437,22 +437,21 @@ class NonLinear_PPF(_BaseParticleFilter):
 
             self._check_covariance(PXXkp1_update, step.k, name="PXXkp1_update")
 
-            ess_before_resample = 1.0 / np.sum(weights**2)
-            max_innovation = np.abs(innovations).max()
-            logger.debug(
-                "Step %d: ESS=%.1f/%d, n_clipped=%d, max_innov=%.3g, Xupdate=%s",
-                new_k,
-                ess_before_resample,
-                self.n_particles,
-                n_clipped,
-                max_innovation,
-                Xkp1_update.flatten(),
-            )
+            ess: float = 1.0 / np.sum(weights**2)
+            if debug:
+                logger.debug(
+                    "Step %d: ESS=%.1f/%d, n_clipped=%d, max_innov=%.3g, Xupdate=%s",
+                    new_k,
+                    ess,
+                    self.n_particles,
+                    n_clipped,
+                    np.abs(innovations).max(),
+                    Xkp1_update.flatten(),
+                )
 
             # =========================
             # RESAMPLING
             # =========================
-            ess: float = 1.0 / np.sum(weights**2)
             if ess < self.resample_threshold * self.n_particles:
                 indexes = self.resample(weights, self.resample_method)
                 particles_current = particles_current[indexes]

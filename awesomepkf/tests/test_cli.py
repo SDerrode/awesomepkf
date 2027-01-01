@@ -263,3 +263,16 @@ def test_simulate_with_an_unknown_model_prints_one_line(monkeypatch, capsys):
     assert exc.value.code == 1
     err = capsys.readouterr().err
     assert "no_such_model" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("module", ["run_linear_pkf", "run_simulator"])
+def test_help_does_not_load_sympy_nor_pandas(module):
+    """These imports take most of the start-up time; only a run that needs them pays for them."""
+    import subprocess
+    import sys
+
+    code = (f"import sys; sys.argv = ['x', '--help']\nfrom awesomepkf import {module}\n"
+            f"try:\n    {module}.main()\nexcept SystemExit:\n    pass\n"
+            "print('LOADED', [m for m in ('sympy', 'pandas') if m in sys.modules])")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip().endswith("LOADED []")

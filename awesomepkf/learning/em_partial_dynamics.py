@@ -86,8 +86,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.optimize import minimize
-from scipy.stats import chi2
 
 from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
@@ -231,6 +229,8 @@ def _maximize_blocks(Y, A, Q, mz0, Pz0, dim_x, learn_back_action, learn_obs_memo
     Returns ``(A_best, loglik_best)``, the best over the starts themselves and the
     BFGS end points.
     """
+    from scipy.optimize import minimize  # 0.3 s import, only the LRT polish needs it
+
     rows = slice(None) if (learn_back_action and learn_obs_memory) else (
         slice(None, dim_x) if learn_back_action else slice(dim_x, None))
     A = np.asarray(A, dtype=float)
@@ -459,6 +459,8 @@ def back_action_lrt(
     else:
         ll_f, ll_r = free.loglik[-1], restricted.loglik[-1]
         A_xy = free.A_xy
+    from scipy.stats import chi2  # 0.2 s import, only the p-value needs it
+
     stat = max(2.0 * (ll_f - ll_r), 0.0)
     dof = dim_x * dim_y
     return BackActionLRT(

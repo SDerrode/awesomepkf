@@ -157,20 +157,12 @@ class _BaseParticleFilter(PKF):
                 positions = (np.arange(N) + self._randParticles.rng.random()) / N
             else:
                 positions = (np.arange(N) + self._randParticles.rng.random(N)) / N
-            indexes = np.zeros(N, dtype=int)
-            i = j = 0
-            while i < N:
-                if positions[i] < cumulative_sum[j]:
-                    indexes[i] = j
-                    i += 1
-                else:
-                    j += 1
+            # smallest j with positions[i] < cumulative_sum[j]
+            indexes = np.searchsorted(cumulative_sum, positions, side="right")
 
         elif method == "residual":
-            indexes_list: list[int] = []
             num_copies = np.floor(N * weights).astype(int)
-            for i in range(N):
-                indexes_list += [i] * num_copies[i]
+            kept = np.repeat(np.arange(N), num_copies)
             residual = weights - num_copies / N
             residual_sum = residual.sum()
             if residual_sum > EPS_ABS:
@@ -179,11 +171,9 @@ class _BaseParticleFilter(PKF):
                 residual = np.ones(N) / N
             cumulative_sum_res = np.cumsum(residual)
             cumulative_sum_res[-1] = 1.0
-            remaining = N - len(indexes_list)
-            random_vals = self._randParticles.rng.random(remaining)
+            random_vals = self._randParticles.rng.random(N - len(kept))
             res_indexes = np.searchsorted(cumulative_sum_res, random_vals)
-            indexes_list += list(res_indexes)
-            indexes = np.array(indexes_list)
+            indexes = np.concatenate([kept, res_indexes])
 
         else:
             raise ParamError(

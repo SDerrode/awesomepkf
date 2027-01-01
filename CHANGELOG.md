@@ -16,6 +16,13 @@ No numerical result changes.
   digits instead of 2 decimals. The old rounding changed entries by up to 100 % (small ones were printed
   as 0), so a reader could not rebuild a model from its page. For classic and augmented models the Jacobian
   of `h` is now written with the same symbol as `h`.
+- Faster, with the same outputs bit for bit on every shipped model: the simulator factors `mQ` once per run
+  (a change of `param.mQ` in the middle of a simulation is no longer followed), resampling is vectorised, the
+  per-step checks, copies and Cholesky solves of the filters and linear smoothers are lighter, the particle
+  filters compute their debug figures only at DEBUG level, and sigma points are built in one operation.
+- `save_pickle` stores the history by column: files are smaller and load faster. Files written by earlier
+  versions can still be read; earlier versions cannot read the new files.
+- The commands no longer import sympy and pandas before they need them.
 
 ### Documentation
 - Corrected statements that no longer matched the code: the UKF on non-additive noise (multiplicative

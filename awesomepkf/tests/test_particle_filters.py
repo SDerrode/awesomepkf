@@ -1,5 +1,7 @@
 """Tests for the particle filters (PF, PPF) and UKF."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -367,3 +369,15 @@ def test_ukf_propagates_multiplicative_noise():
         var_mc = np.var(model._fx(X, T, 1)[:, 1, 0])
         ratios.append(var_mc / ukf.history[k]["PXXkp1_predict"][1, 1])
     assert 0.8 < np.median(ratios) < 1.25, f"MC / UKF predicted variance: median {np.median(ratios):.2f}"
+
+
+@pytest.mark.parametrize("method", ["systematic", "stratified"])
+def test_resampling_picks_the_first_particle_whose_cumulative_weight_exceeds_the_position(method, param_nl_x1y1):
+    """Also on ties (weights multiple of 1/N) and for particles of zero weight, which are never picked."""
+    n = 64
+    w = np.random.default_rng(0).multinomial(n, np.full(n, 1 / n)) / n
+    flt = NonLinear_PPF(param_nl_x1y1, n_particles=n, sKey=1)
+    flt._randParticles = SimpleNamespace(rng=SimpleNamespace(random=lambda size=None: np.zeros(size or 1)))
+    cumulative = np.cumsum(w)
+    expected = [next(j for j in range(n) if i / n < cumulative[j]) for i in range(n)]
+    np.testing.assert_array_equal(flt.resample(w, method), expected)
