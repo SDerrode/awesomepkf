@@ -415,6 +415,13 @@ def main():
     mse_ps, mae_ps = _compute_mse_mae(xt_ps, xh_ps)
     print(f"    Persistence (ỹ_{{n-1}}): MSE={mse_ps:.4f}, MAE={mae_ps:.4f}")
 
+    # Linear regression of x on ỹ, fitted on the training set
+    slope, intercept = np.polyfit(train_data[:, 1], train_data[:, 0], 1)
+    mse_lr, mae_lr = _compute_mse_mae(
+        xt_ss, [np.array([[slope * y + intercept]]) for _, y in test_list]
+    )
+    print(f"    Lin. reg. ({slope:.4f} ỹ_n {intercept:+.4f}): MSE={mse_lr:.4f}, MAE={mae_lr:.4f}")
+
     # Training-mean baseline
     mean_x_train = float(np.mean(train_data[:, 0]))
     x_true_arr = np.array([r[0] for r in test_list])
@@ -427,14 +434,14 @@ def main():
     print(f"  Table — S&P 500 SV  (test {TEST_START} → {dates_test[-1]})")
     print("─" * 65)
 
-    headers = ["Single-shot", "Persistence", "Clim.mean", "EPKF", "UPKF", "PPF"]
-    mse_vals = [mse_ss, mse_ps, mse_mean,
+    headers = ["Single-shot", "Persistence", "Lin. reg.", "Clim.mean", "EPKF", "UPKF", "PPF"]
+    mse_vals = [mse_ss, mse_ps, mse_lr, mse_mean,
                 err_e["mse_total"], err_u["mse_total"], err_p["mse_total"]]
-    mae_vals = [mae_ss, mae_ps, mae_mean,
+    mae_vals = [mae_ss, mae_ps, mae_lr, mae_mean,
                 err_e["mae_total"], err_u["mae_total"], err_p["mae_total"]]
-    nees_vals = [None, None, None,
+    nees_vals = [None, None, None, None,
                  err_e["nees_mean"], err_u["nees_mean"], err_p["nees_mean"]]
-    nis_vals  = [None, None, None,
+    nis_vals  = [None, None, None, None,
                  err_e["nis_mean"],  err_u["nis_mean"],  None]
 
     def _f(v): return f"{v:.4f}" if isinstance(v, float) else "—"

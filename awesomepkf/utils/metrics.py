@@ -133,7 +133,9 @@ def compute_errors(
         - ``mae_total``          : float — global mean absolute error
         - ``nees_mean``          : float — mean NEES; ``inf`` if a covariance is singular
         - ``nees_steps_dropped`` : int — steps left out of the mean (non-finite covariance)
-        - ``nis_mean``           : float or ``"na"`` — mean normalised innovation squared
+        - ``nis_mean``           : float or ``"na"`` — mean normalised innovation squared,
+          without the first step when it holds the filters' placeholder (innovation 0,
+          covariance ``I``); ``nan`` if no other step is left
         - ``nis_steps_dropped``  : int — same as above, for NIS (only when NIS is computed)
         - ``list_mses_X_and_Y``  : list[float] — per-component MSE (augmented models only)
         - ``list_maes_X_and_Y``  : list[float] — per-component MAE (augmented models only)
@@ -172,8 +174,14 @@ def compute_errors(
     if i_list is not None:
         if S_list is None:
             raise ValueError("S_list must be provided when i_list is not None.")
-        nis_all = _compute_quadratic_form(np.asarray(i_list), np.stack(S_list, axis=0))
-        report["nis_mean"] = float(np.nanmean(nis_all))
+        i_arr, S_arr = np.asarray(i_list), np.stack(S_list, axis=0)
+        # The filters have no innovation at the first step: they record i = 0, S = I.
+        # Counted as a perfect prediction, it lowered the mean by a factor N / (N + 1).
+        if not np.any(np.stack(i_arr[:1])) and np.array_equal(S_arr[0], np.eye(len(S_arr[0]))):
+            i_arr, S_arr = i_arr[1:], S_arr[1:]
+        nis_all = _compute_quadratic_form(i_arr, S_arr) if len(S_arr) else np.array([])
+        # no innovation at all (a record of one step): nothing to average
+        report["nis_mean"] = float(np.nanmean(nis_all)) if len(nis_all) else float("nan")
         report["nis_steps_dropped"] = int(np.isnan(nis_all).sum())
     else:
         report["nis_mean"] = "na"

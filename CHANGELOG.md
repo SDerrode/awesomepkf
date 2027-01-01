@@ -21,9 +21,21 @@ Results change for the cases below. On the shipped models:
   (smoothed RMSE over 15 runs: 0.0382 to 0.0378 on the first, 0.1619 unchanged on the second).
 - `NonLinear_PPS` records a variance of 0 instead of 1e-8 at the few steps of `model_x1_y1_LotkaVolterra_pairwise`
   where a single particle is left.
+- Every output of `NonLinear_PF`, `NonLinear_PPF` and `NonLinear_PPS` changes at a fixed seed, and every mean NIS is
+  multiplied by (N + 1) / N (N: number of steps after the first).
 - Every other output is the same bit for bit.
 
 ### Fixed
+- **`NonLinear_PPF` resamples the parents, then draws one child for each.** It drew the children first and resampled
+  them, so the cloud held copies, down to a single point when the observation is precise. Same law and same cost,
+  smaller Monte-Carlo error when the observation is precise, little change otherwise (in `experiments/paper_tsp`, the
+  MSE goes from 1.2235 to 1.2191 on the S&P 500 data and from 0.6651 to 0.6585 on the ENSO data, with one seed each).
+  On `model_x1_y1_LotkaVolterra_pairwise`, whose multiplicative noise the PPF only approximates, it gets closer to its
+  own limit, which is worse: MSE 0.0137 to 0.0145 (PPF) and 0.0129 to 0.0140 (PPS) over 60 runs.
+- Particle filters: the particle generator is seeded with 128 bits instead of 32. Two values of `sKey` could give the
+  same particles (14375 and 53572).
+- Mean NIS: the filters have no innovation at the first step and record 0 with covariance `I`, which was counted as
+  a perfect prediction. `compute_errors` leaves it out. The records do not change.
 - `NonLinear_UKF` and `NonLinear_UKS` on a linear model whose transition block `F` is singular (e.g. a state
   that holds a lagged copy): they used `H F` instead of `H`, without a warning. They now match `Linear_PKF`.
   A linear model that has no classic form `x' = F x + w`, `y' = H x' + e` raises `ParamError`; it used to give

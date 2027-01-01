@@ -11,6 +11,7 @@ Generates:
 And prints:
   - Table 1 : MSE / MAE / NEES / NIS for EPKF, UPKF, PPF
   - Table 2 : MSE / MAE for EKF-aug, UKF-aug
+  - CPU time per step of the five filters, on the same data
   - The actual Q matrix used in the model
 
 Usage (from the repository root):
@@ -37,6 +38,7 @@ FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 N           = 1000   # number of time steps (as stated in the paper)
 SKEY        = 42     # shared RNG seed → same simulated trajectory for all filters
 N_PARTICLES = 500    # PPF particle count (Section 4)
+TIMING_REPEATS = 5   # each filter is timed this many times; the minimum is kept
 SIGMA_SET   = "wan2000"
 WINDOW      = {"xmin": 0, "xmax": N}
 DPI         = 150
@@ -122,15 +124,13 @@ def _run_epkf_first(param_pw):
     """Run EPKF and capture the simulated trajectory to share with UPKF/PPF."""
     print("Running EPKF …")
     epkf = NonLinear_EPKF(param=param_pw, sKey=SKEY, verbose=0)
-    t0 = time.perf_counter()
     x_true_e, x_hat_e, P_e, i_e, S_e = _run_filter(epkf, N)
-    elapsed = time.perf_counter() - t0
     err_e = _compute_metrics(epkf, x_true_e, x_hat_e, P_e, i_e, S_e)
 
     shared_data = [
         (step["k"], step["xkp1"], step["ykp1"]) for step in epkf.history._history
     ]
-    return epkf, err_e, elapsed, shared_data
+    return epkf, err_e, shared_data
 
 
 def _run_upkf_on_shared(param_pw, shared_data):
@@ -139,7 +139,6 @@ def _run_upkf_on_shared(param_pw, shared_data):
     upkf = NonLinear_UPKF(param=param_pw, sigmaSet=SIGMA_SET, sKey=SKEY, verbose=0)
 
     xt, xh, pp, ii, ss = [], [], [], [], []
-    t0 = time.perf_counter()
     for _k, xt_k, _yk, _xp, xu in upkf.process_filter(
         N=N, data_generator=iter(shared_data)
     ):
@@ -152,10 +151,9 @@ def _run_upkf_on_shared(param_pw, shared_data):
             ii.append(step["ikp1"].ravel())
         if step["Skp1"] is not None:
             ss.append(step["Skp1"])
-    elapsed = time.perf_counter() - t0
     i_arr = np.array(ii) if ii else None
     err = _compute_metrics(upkf, xt, xh, pp, i_arr, ss if ss else None)
-    return upkf, err, elapsed
+    return upkf, err
 
 
 def _run_ppf_on_shared(param_pw, shared_data):
@@ -163,7 +161,6 @@ def _run_ppf_on_shared(param_pw, shared_data):
     print("Running PPF  …")
     ppf = NonLinear_PPF(param=param_pw, n_particles=N_PARTICLES, sKey=SKEY, verbose=0)
     xt, xh, pp = [], [], []
-    t0 = time.perf_counter()
     for _k, xt_k, _yk, _xp, xu in ppf.process_filter(
         N=N, data_generator=iter(shared_data)
     ):
@@ -172,14 +169,37 @@ def _run_ppf_on_shared(param_pw, shared_data):
             xt.append(xt_k)
         xh.append(xu)
         pp.append(step["PXXkp1_update"])
-    elapsed = time.perf_counter() - t0
     # NIS is not meaningful for PPF (no analytic S matrix) → omit.
     err = _compute_metrics(ppf, xt, xh, pp, None, None)
-    return ppf, err, elapsed
+    return ppf, err
 
 
-def _print_table1(err_e, err_u, err_p, t_epkf, t_upkf, t_ppf):
-    """Print Table 1 (MSE / MAE / NEES / NIS) and timing block."""
+def _print_timings(param_pw, param_aug, shared_data):
+    """CPU time per step of the five filters: same stored data, no simulation, best of a few runs."""
+    filters = {
+        "EPKF": lambda: NonLinear_EPKF(param=param_pw, sKey=SKEY),
+        "UPKF": lambda: NonLinear_UPKF(param=param_pw, sigmaSet=SIGMA_SET, sKey=SKEY),
+        "EKF-aug": lambda: NonLinear_EPKF(param=param_aug, sKey=SKEY),
+        "UKF-aug": lambda: NonLinear_UKF(param=param_aug, sigmaSet=SIGMA_SET, sKey=SKEY),
+        "PPF": lambda: NonLinear_PPF(param=param_pw, n_particles=N_PARTICLES, sKey=SKEY),
+    }
+    print(f"\n  CPU time (N={N} steps, best of {TIMING_REPEATS}, PPF with {N_PARTICLES} particles):")
+    reference = None
+    for name, build in filters.items():
+        times = []
+        for _ in range(TIMING_REPEATS):
+            filt = build()
+            t0 = time.process_time()
+            for _step in filt.process_filter(N=N, data_generator=iter(shared_data)):
+                pass
+            times.append(time.process_time() - t0)
+        best = min(times)
+        reference = reference or best
+        print(f"    {name:8s}: {best / N * 1e3:.3f} ms/step  ({best / reference:.1f} x EPKF)")
+
+
+def _print_table1(err_e, err_u, err_p):
+    """Print Table 1 (MSE / MAE / NEES / NIS)."""
     print("\n" + "─" * 55)
     print("  Table 1 — EPKF / UPKF / PPF")
     print("─" * 55)
@@ -196,11 +216,6 @@ def _print_table1(err_e, err_u, err_p, t_epkf, t_upkf, t_ppf):
     ]:
         ve, vu, vp = err_e[key], err_u[key], err_p[key]
         print(f"  {label:18s}  {_fmt(ve):>8}  {_fmt(vu):>8}  {_fmt(vp):>8}")
-
-    print(f"\n  CPU time (N={N} steps):")
-    print(f"    EPKF : {t_epkf*1e3:.1f} ms  ({t_epkf/N*1e3:.3f} ms/step)")
-    print(f"    UPKF : {t_upkf*1e3:.1f} ms  ({t_upkf/N*1e3:.3f} ms/step)")
-    print(f"    PPF  : {t_ppf*1e3:.1f} ms  ({t_ppf/N*1e3:.3f} ms/step)  [{N_PARTICLES} particles]")
 
     print("\nLaTeX Table 1:")
 
@@ -315,12 +330,13 @@ def main():
     print(f"\nQ (pairwise model) =\n{np.round(param_pw.mQ, 4)}")
     print(f"\nLatex Q:\n{model_pw.latex_model()}\n")
 
-    epkf, err_e, t_epkf, shared_data = _run_epkf_first(param_pw)
-    upkf, err_u, t_upkf = _run_upkf_on_shared(param_pw, shared_data)
-    ppf,  err_p, t_ppf  = _run_ppf_on_shared(param_pw, shared_data)
+    epkf, err_e, shared_data = _run_epkf_first(param_pw)
+    upkf, err_u = _run_upkf_on_shared(param_pw, shared_data)
+    ppf,  err_p = _run_ppf_on_shared(param_pw, shared_data)
 
-    _print_table1(err_e, err_u, err_p, t_epkf, t_upkf, t_ppf)
+    _print_table1(err_e, err_u, err_p)
     _print_table2(param_pw, param_aug, shared_data)
+    _print_timings(param_pw, param_aug, shared_data)
     _generate_figures(epkf, upkf, ppf)
 
     print("\nDone.")

@@ -86,10 +86,9 @@ class _BaseParticleFilter(PKF):
         if sKey is None:
             self._randParticles = SeedGenerator()
         else:
-            _particle_seed = int(
-                np.random.SeedSequence(sKey).spawn(1)[0].generate_state(1)[0]
-            )
-            self._randParticles = SeedGenerator(_particle_seed)
+            # 128 bits: with one 32-bit word, two values of sKey could give the same stream.
+            state = np.random.SeedSequence(sKey).spawn(1)[0].generate_state(4)
+            self._randParticles = SeedGenerator(sum(int(w) << (32 * i) for i, w in enumerate(state)))
         self._cached: dict = {}
         self._consecutive_degeneracies: int = 0
         self._clip_reported: bool = False

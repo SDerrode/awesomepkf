@@ -625,3 +625,63 @@ def test_augmented_model_scores_the_first_dim_x_minus_dim_y_components():
     rep = _errors([(1, 2, 0, 0)] * 2, np.diag([1.0, 4.0, 0.0, 0.0]), 4, 2, augmented=True)
     assert rep["mse_total"] == pytest.approx(2.5)
     assert rep["nees_mean"] == pytest.approx(2.0)
+
+
+def test_nis_leaves_out_the_placeholder_of_the_first_step():
+    """The filters have no innovation at k = 0 and record i = 0, S = I: not a perfect prediction."""
+    i, S = np.array([[0.0], [1.0], [3.0]]), [np.eye(1)] * 3
+    assert _errors([(0,)] * 3, [[1.0]], 1, 1, i_list=i, S_list=S)["nis_mean"] == pytest.approx(5.0)
+    # a real first innovation counts, even if it is 0
+    rep = _errors([(0,)] * 3, [[1.0]], 1, 1, i_list=i, S_list=[2 * np.eye(1)] * 3)
+    assert rep["nis_mean"] == pytest.approx(5 / 3)
+    rep = _errors([(0,)], [[1.0]], 1, 1, i_list=i[:1], S_list=S[:1])
+    assert np.isnan(rep["nis_mean"]) and rep["nis_steps_dropped"] == 0
+
+
+def test_nis_of_the_exact_filter_is_dim_y():
+    p = _linear("model_x2_y2_AQ_pairwise")
+    nis = []
+    for seed in range(200):
+        f = Linear_PKF(p, sKey=seed)
+        f.process_N_data(10)
+        h = f.history
+        nis.append(compute_errors(f, *([r[key] for r in h] for key in ("xkp1", "Xkp1_update", "PXXkp1_update")),
+                                  np.array([r["ikp1"].ravel() for r in h]), [r["Skp1"] for r in h])["nis_mean"])
+    # the placeholder gave 2 * 10 / 11 = 1.82, five standard errors away
+    assert abs(np.mean(nis) - 2.0) < 3.5 * np.std(nis) / np.sqrt(len(nis))
+
+
+# ----------------------------------------------------------------------
+# PPF: one child per selected parent
+# ----------------------------------------------------------------------
+
+
+def _precise_model(R):
+    A = np.array([[0.8, 0.1], [0.5, 0.3]])
+    return _param(1, 1, A, np.eye(2), np.diag([0.5, R]), np.zeros((2, 1)), np.eye(2))
+
+
+def test_ppf_keeps_distinct_particles_when_the_observation_is_precise():
+    """The children were drawn, then resampled: the cloud fell to a few points and the error to
+    12 to 29 times what the same number of particles gives."""
+    p = _precise_model(1e-4)
+    data = Linear_PKF(p, sKey=2).simulate_N_data(40)
+    exact = Linear_PKF(p)
+    exact.process_N_data(None, iter(data))
+    xe = np.array([h["Xkp1_update"] for h in exact.history])
+    errors = []
+    for seed in range(10):
+        f = NonLinear_PPF(p, n_particles=500, sKey=seed, store_particles=True)
+        f.process_N_data(None, iter(data))
+        assert all(len(np.unique(h["particles"])) == 500 for h in f.history)
+        errors.append(np.array([h["Xkp1_update"] for h in f.history])[1:] - xe[1:])
+    assert np.sqrt(np.mean(np.square(errors))) < 0.05      # posterior sd 0.7; it was 0.18
+
+
+def test_particle_streams_differ_between_seeds():
+    """These two seeds gave the same 32-bit particle seed, hence the same particles."""
+    p = _precise_model(0.1)
+    a, b = (NonLinear_PPF(p, sKey=s)._randParticles.rng.standard_normal(5) for s in (14375, 53572))
+    assert not np.array_equal(a, b)
+    again = NonLinear_PPF(p, sKey=14375)._randParticles.rng.standard_normal(5)
+    np.testing.assert_array_equal(a, again)

@@ -326,36 +326,6 @@ class NonLinear_PPF(_BaseParticleFilter):
             mu_prime_x_all = (
                 muxy[:, : self.dim_x, :] + self._cached["MRinv"] @ innovations
             )
-            noise = self._randParticles.rng.standard_normal(
-                (self.n_particles, self.dim_x, 1)
-            )
-            particles_current = mu_prime_x_all + np.einsum(
-                "ij,njk->nik", self._cached["L"], noise
-            )
-
-            particles_current = self._clip(new_k, particles_current)
-
-            # DEBUG — particles_current verification
-            if debug and np.any(~np.isfinite(particles_current)):
-                bad = (~np.isfinite(particles_current)).any(axis=(1, 2))
-                logger.debug(
-                    "Step %d: particles_current NaN/Inf in %d/%d particles",
-                    new_k, bad.sum(), self.n_particles,
-                )
-                logger.debug(
-                    "  mu_prime_x_all finite: %s",
-                    np.all(np.isfinite(mu_prime_x_all)),
-                )
-                logger.debug(
-                    "  mu_prime_x_all range:  [%.3g, %.3g]",
-                    np.nanmin(mu_prime_x_all), np.nanmax(mu_prime_x_all),
-                )
-                logger.debug("  MRinv:\n%s", self._cached['MRinv'])
-                logger.debug(
-                    "  innovations range: [%.3g, %.3g]",
-                    np.nanmin(innovations), np.nanmax(innovations),
-                )
-                logger.debug("  L (Cholesky):\n%s", self._cached['L'])
 
             # =========================
             # POSTERIOR ESTIMATE — Rao-Blackwellised
@@ -392,12 +362,45 @@ class NonLinear_PPF(_BaseParticleFilter):
                 )
 
             # =========================
-            # RESAMPLING
+            # RESAMPLING, then PROPAGATION NOISE
             # =========================
+            # A weight depends on the parent only, so the parents are resampled first and
+            # each selected one draws its own child. Resampling the children would copy them,
+            # down to a single point when the observation is precise.
             if ess < self.resample_threshold * self.n_particles:
-                indexes = self.resample(weights, self.resample_method)
-                particles_current = particles_current[indexes]
+                mu_prime_x_all = mu_prime_x_all[self.resample(weights, self.resample_method)]
                 weights.fill(1.0 / self.n_particles)
+
+            noise = self._randParticles.rng.standard_normal(
+                (self.n_particles, self.dim_x, 1)
+            )
+            particles_current = mu_prime_x_all + np.einsum(
+                "ij,njk->nik", self._cached["L"], noise
+            )
+
+            particles_current = self._clip(new_k, particles_current)
+
+            # DEBUG — particles_current verification
+            if debug and np.any(~np.isfinite(particles_current)):
+                bad = (~np.isfinite(particles_current)).any(axis=(1, 2))
+                logger.debug(
+                    "Step %d: particles_current NaN/Inf in %d/%d particles",
+                    new_k, bad.sum(), self.n_particles,
+                )
+                logger.debug(
+                    "  mu_prime_x_all finite: %s",
+                    np.all(np.isfinite(mu_prime_x_all)),
+                )
+                logger.debug(
+                    "  mu_prime_x_all range:  [%.3g, %.3g]",
+                    np.nanmin(mu_prime_x_all), np.nanmax(mu_prime_x_all),
+                )
+                logger.debug("  MRinv:\n%s", self._cached['MRinv'])
+                logger.debug(
+                    "  innovations range: [%.3g, %.3g]",
+                    np.nanmin(innovations), np.nanmax(innovations),
+                )
+                logger.debug("  L (Cholesky):\n%s", self._cached['L'])
 
             if __debug__:
                 assert not np.any(
