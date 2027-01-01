@@ -32,11 +32,13 @@ import numpy as np
 from awesomepkf.classes.pkf import PKF
 from awesomepkf.classes.sigma_points_set import SigmaPointsSet
 from awesomepkf.utils.exceptions import (
+    CovarianceError,
     FilterError,
     InvertibilityError,
     NumericalError,
     ParamError,
 )
+from awesomepkf.utils.numerics import additive_gap, correlation_form, psd_tol, solve_psd
 
 __all__ = ["NonLinear_UKF"]
 
@@ -80,6 +82,8 @@ class NonLinear_UKF(PKF):
     ParamError
         If ``sigmaSet`` is not a known key in the registry.
     """
+
+    _points_rounding = True
 
     def __init__(
         self,
@@ -164,9 +168,10 @@ class NonLinear_UKF(PKF):
         # handled exactly). f(x, t) and h(x', u) are evaluated on the same points.
         self._aug_set: SigmaPointsSet | None = None
         if self.additive_noise is False:
-            lam, V = np.linalg.eigh(np.asarray(self.param.mQ, dtype=float))
-            keep = lam > 1e-12 * max(float(lam.max()), 1.0)
-            self._L_noise: np.ndarray = V[:, keep] * np.sqrt(lam[keep])  # (dim_xy, r)
+            C, s = correlation_form(np.asarray(self.param.mQ, dtype=float))
+            lam, V = np.linalg.eigh(C)
+            keep = lam > psd_tol(len(lam))
+            self._L_noise: np.ndarray = s[:, None] * V[:, keep] * np.sqrt(lam[keep])  # (dim_xy, r)
             self._aug_set = cls(dim=self.dim_x + self._L_noise.shape[1], param=self.param)
 
     def _classic_H(self) -> np.ndarray:
@@ -254,25 +259,23 @@ class NonLinear_UKF(PKF):
         self.additive_noise: bool | None = None
         if hasattr(self.param, "B"):
             return
-        rng = np.random.default_rng(0)
-        dx, dy = self.dim_x, self.dim_y
-        m0 = np.asarray(self.param.mz0, dtype=float).reshape(-1, 1)[:dx]
-        sd_x = np.sqrt(np.abs(np.diag(np.asarray(self.param.Pz0, dtype=float))))[:dx].reshape(dx, 1)
-        sd_w = np.sqrt(np.abs(np.diag(np.asarray(self.param.mQ, dtype=float)))).reshape(-1, 1)
-        worst = 0.0
-        try:
-            for _ in range(6):
-                x = m0 + 0.5 * sd_x * rng.standard_normal((dx, 1))
-                t = sd_w[:dx] * rng.standard_normal((dx, 1))
-                u = sd_w[dx:] * rng.standard_normal((dy, 1))
-                gap_f = self.param.f(x, t, self.dt) - self.param.f(x, np.zeros((dx, 1)), self.dt) - t
-                gap_h = self.param.h(x, u, self.dt) - self.param.h(x, np.zeros((dy, 1)), self.dt) - u
-                scale = 1.0 + float(max(np.abs(t).max(), np.abs(u).max()))
-                worst = max(worst, float(max(np.abs(gap_f).max(), np.abs(gap_h).max())) / scale)
-        except Exception:  # f / h not evaluable at the test points: unknown
+        dx = self.dim_x
+        m0 = np.reshape(self.param.mz0, (-1, 1))[:dx]
+        sd_x = np.sqrt(np.abs(np.diag(self.param.Pz0)))[:dx, None]
+        sd_w = np.sqrt(np.abs(np.diag(self.param.mQ)))[:, None]
+        gaps = [
+            additive_gap(lambda x, e, fun=fun: fun(x, e, self.dt), m0, sd_x, sd_e, spread=3 * sd_w[:dx])
+            for fun, sd_e in ((self.param.f, sd_w[:dx]), (self.param.h, sd_w[dx:]))
+        ]
+        if None in gaps:
+            self.additive_noise = False
+            logger.warning(
+                "%s: f or h cannot be evaluated around the prior mean, so the noise is not "
+                "known to be additive: augmented UKF on [x; noise], right in both cases.",
+                self.__class__.__name__,
+            )
             return
-        if not np.isfinite(worst):
-            return
+        worst = max(gaps)
         self.additive_noise = worst <= 1e-9
         if not self.additive_noise:
             logger.info(
@@ -447,11 +450,14 @@ class NonLinear_UKF(PKF):
                         _H_eff = self._H_obs
                     else:
                         try:
-                            _H_eff = np.linalg.solve(P_xx_pred, P_xy).T   # (dim_y, dim_x)
-                        except np.linalg.LinAlgError as e:
-                            raise InvertibilityError(
-                                f"Step {step.k}: P_xx_pred is singular — cannot "
-                                "linearise h for the correlated-noise correction.",
+                            try:
+                                _H_eff = np.linalg.solve(P_xx_pred, P_xy).T   # (dim_y, dim_x)
+                            except np.linalg.LinAlgError:  # a component known exactly
+                                _H_eff = solve_psd(P_xx_pred, P_xy)[0].T
+                        except (np.linalg.LinAlgError, ValueError) as e:
+                            raise CovarianceError(
+                                f"Step {step.k}: P_xx_pred is not positive semi-definite — "
+                                "cannot linearise h for the correlated-noise correction.",
                                 matrix_name="P_xx_pred",
                                 step=step.k,
                             ) from e

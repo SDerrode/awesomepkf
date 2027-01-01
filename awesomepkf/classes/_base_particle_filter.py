@@ -18,10 +18,11 @@ import logging
 
 import numpy as np
 
+from awesomepkf.classes.matrix_diagnostics import InvertibleMatrix
 from awesomepkf.classes.pkf import PKF
 from awesomepkf.classes.seed_generator import SeedGenerator
-from awesomepkf.utils.exceptions import NumericalError, ParamError
-from awesomepkf.utils.numerics import EPS_ABS
+from awesomepkf.utils.exceptions import InvertibilityError, NumericalError, ParamError
+from awesomepkf.utils.numerics import EPS_ABS, correlation_form
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,29 @@ class _BaseParticleFilter(PKF):
     # =========================
     # SAFEGUARDS
     # =========================
+
+    def _check_covariance(self, mat: np.ndarray, k: int, name: str = "", ref: np.ndarray | None = None) -> None:
+        """Same check as the other filters, with a word when the cloud is a single point."""
+        if not mat.any():
+            logger.warning(
+                "Step %d: %s is 0: all the weight is on one particle, or the state is known exactly.", k, name
+            )
+        super()._check_covariance(mat, k, name=name, ref=ref)
+
+    @staticmethod
+    def _inverse_noise(R: np.ndarray) -> np.ndarray:
+        """Inverse of the observation noise covariance, whatever the units of each observation."""
+        try:
+            return InvertibleMatrix(R).inverse()
+        except RuntimeError:
+            C, s = correlation_form(R)
+            try:
+                return InvertibleMatrix(C).inverse() / np.outer(s, s)
+            except RuntimeError as e:
+                raise InvertibilityError(
+                    "_precompute: R is not invertible — cannot continue.",
+                    matrix_name="R",
+                ) from e
 
     def _drop_non_finite(
         self, k: int, cloud: np.ndarray, weights: np.ndarray

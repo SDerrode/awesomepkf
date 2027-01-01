@@ -21,13 +21,14 @@ import logging
 from collections.abc import Iterator
 
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve
+from scipy.linalg import LinAlgError
 
 from awesomepkf.classes.nonlinear_ukf import NonLinear_UKF
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError
+from awesomepkf.utils.numerics import solve_psd
 
 # NOTE: ParamError, InvertibilityError, NumericalError and StepValidationError
 # may propagate from the inherited forward pass (cf. NonLinear_UKF.process_filter);
@@ -246,6 +247,7 @@ class NonLinear_UKS(NonLinear_UKF):
         Wm = self.sigma_pred_set.Wm
         Wc = self.sigma_pred_set.Wc
 
+        weak_steps = 0
         for i in range(N_records - 2, -1, -1):
             cur = self.history[i]
             nxt = self.history[i + 1]
@@ -274,8 +276,9 @@ class NonLinear_UKS(NonLinear_UKF):
             # Smoothing gain. Pp_npo comes from the forward (includes Q_x),
             # so the gain is consistent with the forward predicted covariance.
             try:
-                c, low = cho_factor(Pp_npo)
-                Cn: np.ndarray = cho_solve((c, low), cross.T).T
+                CnT, weak = solve_psd(Pp_npo, cross.T, Xhat_npo)
+                Cn: np.ndarray = CnT.T
+                weak_steps += weak
             except (LinAlgError, ValueError) as e:
                 raise CovarianceError(
                     f"Step {cur['k']}: Cholesky factorisation failed for "
@@ -322,6 +325,7 @@ class NonLinear_UKS(NonLinear_UKF):
                     self.history[i], title=f"UKS smoothed step {cur['k']}"
                 )
 
+        self._warn_weak_gain(weak_steps, N_records)
         logger.info(
             "NonLinear_UKS backward pass complete (N_records=%d).", N_records,
         )

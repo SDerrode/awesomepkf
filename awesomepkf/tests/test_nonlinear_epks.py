@@ -203,10 +203,9 @@ class TestNonLinearEPKSExceptionPolicy:
     def test_pkferror_root_catches_smoother_errors(self, param_nl_x1y1):
         """All EPKS errors derive from ``PKFError``; the root class
         suffices to intercept any domain failure."""
-        # Strongly pathological: zero process noise on x1y1 augmented-like
-        # pairwise — forces a Cholesky failure in the backward Cholesky.
+        # Strongly pathological: negative noise variances.
         param_bad = copy.copy(param_nl_x1y1)
-        param_bad._mQ = np.zeros_like(param_bad._mQ)
+        param_bad._mQ = -np.eye(len(param_bad._mQ))
         epks = NonLinear_EPKS(param_bad, sKey=SEED)
         with pytest.raises(PKFError):
             epks.process_N_data_smoother(N=10)

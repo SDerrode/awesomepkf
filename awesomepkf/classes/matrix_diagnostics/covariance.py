@@ -11,6 +11,7 @@ from awesomepkf.classes.matrix_diagnostics.base import _BaseMatrixDiagnostic
 from awesomepkf.classes.matrix_diagnostics.results import CheckResult, DiagnosticReport
 from awesomepkf.classes.matrix_diagnostics.status import Status
 from awesomepkf.classes.matrix_diagnostics.tolerances import CovarianceTolerances
+from awesomepkf.utils.numerics import correlation_form, psd_tol
 
 __all__ = ["CovarianceMatrix", "RegularizationResult", "cholesky_eps"]
 
@@ -29,10 +30,13 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
     """
     Diagnostic for a covariance matrix.
 
-    Checks: NaN/Inf, symmetry, positive diagonal,
+    Checks: NaN/Inf, symmetry, diagonal,
             eigenvalues, condition number.
 
-    Validity means symmetric with a positive diagonal and positive eigenvalues.
+    Validity means symmetric positive semi-definite, up to rounding. The
+    eigenvalues are those of the correlation form, so that the verdict does not
+    depend on the units of the variables. A singular covariance (a state without
+    noise, fewer noise sources than variables) is valid and yields a WARNING.
     The condition number never invalidates a covariance: a positive definite
     matrix with a large condition number (a broad prior, nearly noiseless
     measurements) is a legitimate covariance, so a large condition number only
@@ -46,6 +50,11 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
     ):
         super().__init__(matrix)
         self.tol = tol or CovarianceTolerances()
+        self._zero = (
+            psd_tol(self._n) if self.tol.eigenvalue_fail is None else self.tol.eigenvalue_fail
+        )
+        if self._zero < 0.0:
+            raise ValueError("eigenvalue_fail is a half-width around 0 and must not be negative")
 
     # -------------------------------------------------------
 
@@ -68,7 +77,7 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
         # 3 — Symmetry
         report.checks.append(self._check_symmetry())
 
-        # 4 — Diagonale positive
+        # 4 — Diagonal
         report.checks.append(self._check_diagonal())
 
         # 5 — Eigenvalues
@@ -86,11 +95,12 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
     def _check_symmetry(self) -> CheckResult:
         name = "Symmetry"
         tol = self.tol
-        norm_M = np.max(np.abs(self._M))
-        if norm_M == 0:
+        if not self._M.any():
             return self._ok(name, 0.0, None, "Zero matrix — trivially symmetric.")
 
-        asymmetry = np.max(np.abs(self._M - self._M.T)) / norm_M
+        # in units of the standard deviations, as the eigenvalues
+        s = correlation_form(self._M)[1]
+        asymmetry = np.max(np.abs(self._M - self._M.T) / np.outer(s, s))
 
         if asymmetry > tol.symmetry_fail:
             return self._fail(
@@ -109,53 +119,58 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
         return self._ok(name, asymmetry, tol.symmetry_warn, "Matrix is symmetric.")
 
     def _check_diagonal(self) -> CheckResult:
-        name = "Diagonal (variances > 0)"
+        name = "Diagonal (variances >= 0)"
         diag = np.diag(self._M)
-        bad = np.where(diag <= self.tol.diagonal_fail)[0]
-        if len(bad) > 0:
+        lowest = float(diag.min())
+        # no tolerance: the units of the other variables cannot excuse a negative variance
+        if lowest < 0.0:
             return self._fail(
                 name,
-                float(diag.min()),
-                self.tol.diagonal_fail,
-                f"Non-positive diagonal entries at indices: {bad.tolist()}. "
-                "Variances must be strictly positive.",
+                lowest,
+                0.0,
+                f"Negative diagonal entries at indices: {np.flatnonzero(diag < 0.0).tolist()}. "
+                "Variances cannot be negative.",
             )
-        return self._ok(
-            name, float(diag.min()), None, "All diagonal entries are positive."
-        )
+        if self._M[diag == 0.0].any():
+            return self._fail(
+                name, lowest, 0.0, "A variable of zero variance has a non-zero covariance."
+            )
+        if lowest <= 0.0:
+            return self._warn(
+                name,
+                lowest,
+                0.0,
+                f"Zero variance at indices: {np.flatnonzero(diag <= 0.0).tolist()}.",
+            )
+        return self._ok(name, lowest, None, "All diagonal entries are positive.")
 
     def _check_eigenvalues(self) -> CheckResult:
-        name = "Eigenvalues (positive semi-definite)"
-        tol = self.tol
-        # Force symmetry for eigvalsh
-        M_sym = (self._M + self._M.T) / 2
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            eigvals = np.linalg.eigvalsh(M_sym)
+        name = "Eigenvalues of the correlation form (positive semi-definite)"
+        warn = self.tol.eigenvalue_warn
+        min_eig = float(np.linalg.eigvalsh(correlation_form(self._M)[0])[0])
 
-        min_eig = float(eigvals.min())
-
-        if min_eig <= tol.eigenvalue_fail:
+        if min_eig < -self._zero:
             return self._fail(
                 name,
                 min_eig,
-                tol.eigenvalue_fail,
-                f"Negative or zero eigenvalue ({min_eig:.4g}). "
+                -self._zero,
+                f"Negative eigenvalue ({min_eig:.4g}). "
                 "Matrix is not positive semi-definite.",
             )
-        if min_eig < tol.eigenvalue_warn:
+        if min_eig <= self._zero:
+            return self._warn(
+                name, min_eig, self._zero, f"Zero eigenvalue ({min_eig:.4g}): the matrix is singular."
+            )
+        if min_eig < warn:
             return self._warn(
                 name,
                 min_eig,
-                tol.eigenvalue_warn,
+                warn,
                 f"Near-zero eigenvalue ({min_eig:.4g}). "
                 "Matrix may be numerically singular.",
             )
         return self._ok(
-            name,
-            min_eig,
-            tol.eigenvalue_warn,
-            f"All eigenvalues positive (min = {min_eig:.4g}).",
+            name, min_eig, warn, f"All eigenvalues positive (min = {min_eig:.4g})."
         )
 
     def _check_condition(self) -> CheckResult:
@@ -190,61 +205,37 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
     # Regularisation
     # -------------------------------------------------------
 
-    def _auto_eps_from_spectrum(self, min_eig: float, max_eig: float) -> float:
-        """
-        Compute the automatic Tikhonov regularization factor from spectrum bounds.
-
-        Parameters
-        ----------
-        min_eig : float
-            Smallest eigenvalue of the symmetrized covariance matrix.
-        max_eig : float
-            Largest eigenvalue of the symmetrized covariance matrix.
-
-        Returns
-        -------
-        float
-            Regularization ``eps`` selected from eigenvalue and conditioning
-            criteria. Returns ``0.0`` when matrix is already numerically healthy.
-        """
-        if min_eig > self.tol.eigenvalue_fail:
-            # Positive definite — no regularisation needed, whatever the
-            # condition number or the scale (lifting the small eigenvalues of a
-            # positive definite matrix would corrupt the well-determined
-            # directions).
-            return 0.0
-
-        # Make lambda_min strictly positive, with a margin relative to the
-        # scale of the matrix (the absolute floor only for a zero matrix);
-        # x10 safety factor.
-        scale = max(abs(max_eig), abs(min_eig))
-        if scale > 0.0:
-            margin = 10 * self._n * np.finfo(float).eps * scale
-        else:
-            margin = self.tol.eigenvalue_warn * 10
-        return (abs(min_eig) + margin) * 10
+    def _auto_shift(self) -> tuple[float, np.ndarray]:
+        """Automatic ``(eps, D)`` of :meth:`regularize`; ``eps = 0`` for a valid spectrum."""
+        C, s = correlation_form(self._M)
+        min_eig = float(np.linalg.eigvalsh(C)[0])
+        if min_eig >= -self._zero and self._check_diagonal().status != Status.FAIL:
+            # Positive semi-definite, singular or not: nothing to lift. Lifting its
+            # small eigenvalues would corrupt the well-determined directions.
+            return 0.0, np.diag(s**2)
+        margin = 10 * self._n * np.finfo(float).eps
+        return 10 * (max(-min_eig, 0.0) + margin), np.diag(s**2)
 
     def regularize(self, eps: float | None = None) -> RegularizationResult:
         """
-        Tikhonov regularisation: M_reg = (M + M.T)/2 + ε * I.
+        Tikhonov regularisation: M_reg = (M + M.T)/2 + ε * D.
 
-        Corrects an invalid covariance matrix by adding a diagonal perturbation
-        ε · I. With automatic ε, only **zero/negative eigenvalues** are
-        corrected: ε is chosen to make λ_min strictly positive with a
-        reasonable margin. Poor conditioning alone is not corrected (it does
-        not make a covariance invalid, see :meth:`check`).
+        Corrects an invalid covariance matrix by a diagonal perturbation. With
+        automatic ε, ``D`` holds the variances, so that the correction follows
+        the units of each variable, and only **negative eigenvalues** are
+        corrected: ε makes the smallest eigenvalue of the correlation form
+        strictly positive with a reasonable margin. A singular or poorly
+        conditioned covariance is valid (see :meth:`check`) and is left as it
+        is (ε = 0).
 
-        If the matrix is already positive definite (λ_min > 0), no
-        perturbation is applied (ε = 0).
-
-        If ``eps`` is provided explicitly, it is used directly without
-        automatic computation.
+        If ``eps`` is provided explicitly, it is used directly with ``D = I``.
 
         Parameters
         ----------
         eps : float, optional
-            Regularisation value. If ``None``, computed automatically.
-            If provided, must be strictly positive.
+            Regularisation value, in the units of the matrix. If ``None``,
+            computed automatically, relative to each variance. If provided,
+            must be strictly positive.
 
         Returns
         -------
@@ -276,13 +267,12 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
             warnings.simplefilter("ignore")
             eigvals = np.linalg.eigvalsh(M_sym)
         min_eig = float(eigvals.min())
-        max_eig = float(eigvals.max())
 
-        # --- Automatic computation of ε ---
+        D = np.eye(self._n)
         if eps is None:
-            eps = self._auto_eps_from_spectrum(min_eig=min_eig, max_eig=max_eig)
+            eps, D = self._auto_shift()
 
-        M_reg = M_sym + eps * np.eye(self._n)
+        M_reg = M_sym + eps * D
 
         # --- Before / after diagnostics ---
         report_before = self.check()
@@ -318,9 +308,8 @@ class CovarianceMatrix(_BaseMatrixDiagnostic):
         Returns
         -------
         np.ndarray
-            Regularised matrix ``(M + Mᵀ)/2 + ε * I``.
-            If the matrix is already healthy (``is_ok``), returns a
-            symmetrised copy without modification (ε = 0).
+            Regularised matrix, see :meth:`regularize`.
+            If the matrix is already valid, returns a symmetrised copy without modification (ε = 0).
         """
         return self.regularize(eps=eps).matrix_regularized
 
@@ -335,9 +324,9 @@ class RegularizationResult:
     matrix_original : np.ndarray
         Original matrix before regularisation.
     matrix_regularized : np.ndarray
-        Matrix after regularisation: ``(M + M.T)/2 + ε * I``.
+        Matrix after regularisation: ``(M + M.T)/2 + ε * D``.
     eps_applied : float
-        Value of ε actually added to the diagonal.
+        Value of ε, relative to each variance unless it was given by the caller.
     min_eigenvalue_before : float
         Smallest eigenvalue before regularisation.
     min_eigenvalue_after : float
@@ -364,7 +353,7 @@ class RegularizationResult:
     def __str__(self) -> str:
         lines = [
             "=" * 60,
-            "  Regularization Report (Tikhonov  M_reg = (M+Mᵀ)/2 + ε·I)",
+            "  Regularization Report (Tikhonov  M_reg = (M+Mᵀ)/2 + ε·D)",
             "-" * 60,
             f"  ε applied          : {self.eps_applied:.6g}",
             f"  λ_min before       : {self.min_eigenvalue_before:.6g}",

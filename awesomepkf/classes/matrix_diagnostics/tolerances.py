@@ -19,17 +19,16 @@ class CovarianceTolerances:
     symmetry_warn: float = 1e-8
     symmetry_fail: float = 1e-5
 
-    # Minimum eigenvalues
+    # Smallest eigenvalue of the correlation form M_ij / (s_i s_j), which has no units.
+    # Between -eigenvalue_fail and eigenvalue_fail it is zero up to rounding: singular, valid.
     eigenvalue_warn: float = 1e-10  # near-singular
-    eigenvalue_fail: float = 0.0  # negative or zero eigenvalue
+    eigenvalue_fail: float | None = None  # None: 100 * n * machine epsilon
 
     # Condition number: WARNING levels only (a large condition number never
     # invalidates a covariance; above condition_fail the message is stronger)
     condition_warn: float = 1e6
     condition_fail: float = 1e12
 
-    # Diagonal (variance > 0)
-    diagonal_fail: float = 0.0
 
 
 @dataclass

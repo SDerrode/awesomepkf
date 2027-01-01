@@ -26,15 +26,16 @@ import numpy as np
 from scipy.linalg import LinAlgError, cho_solve, cholesky
 
 from awesomepkf.classes._base_particle_filter import _BaseParticleFilter
-from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, InvertibleMatrix, cholesky_eps
+from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.pkf import PKFStep
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import (
-    InvertibilityError,
+    CovarianceError,
     ParamError,
     StepValidationError,
 )
+from awesomepkf.utils.numerics import additive_gap, chol_psd, solve_psd
 
 logger = logging.getLogger(__name__)
 
@@ -150,25 +151,23 @@ class NonLinear_PF(_BaseParticleFilter):
         report = cov_diag.check()
         if not report.is_valid:
             Q = cov_diag.regularized()
-        try:
-            L_Q = cholesky(Q, lower=True)
-        except LinAlgError:  # positive definite in exact terms, not in float64
-            Q = CovarianceMatrix(Q).regularized(eps=cholesky_eps(Q))
-            L_Q = cholesky(Q, lower=True)
-
         # --- Correlated noise: u | t ~ N(K t, R - K M), K = Mᵀ Q⁻¹ ---
         # The PF draws t itself, so the likelihood of y uses this conditional.
-        K_tu = cho_solve((L_Q, True), M).T  # (dim_y, dim_x)
+        try:
+            L_Q = cholesky(Q, lower=True)
+            K_tu = cho_solve((L_Q, True), M).T  # (dim_y, dim_x)
+        except LinAlgError:  # singular Q: fewer noise sources than states
+            try:
+                L_Q = chol_psd(Q)
+                K_tu = solve_psd(Q, M)[0].T
+            except LinAlgError as e:
+                raise CovarianceError(
+                    "_precompute: Q is not positive semi-definite.", matrix_name="Q"
+                ) from e
         R = R - K_tu @ M
 
         # --- Inversion of R ---
-        try:
-            R_inv = InvertibleMatrix(R).inverse()
-        except RuntimeError as e:
-            raise InvertibilityError(
-                "_precompute: R is not invertible — cannot continue.",
-                matrix_name="R",
-            ) from e
+        R_inv = self._inverse_noise(R)
 
         self._cached = {
             "Q": Q,
@@ -194,20 +193,16 @@ class NonLinear_PF(_BaseParticleFilter):
         if hasattr(self, "additive_noise"):
             return
         self.additive_noise: bool | None = None
-        rng = np.random.default_rng(0)
-        dx, dy = self.dim_x, self.dim_y
-        sd_x = np.sqrt(np.abs(np.diag(self.param.Pz0)))[:dx, None]
-        sd_u = np.sqrt(np.abs(np.diag(self.param.mQ)))[dx:, None]
-        worst = 0.0
-        try:
-            for _ in range(6):
-                x = self.param.mz0[:dx] + 0.5 * sd_x * rng.standard_normal((dx, 1))
-                u = sd_u * rng.standard_normal((dy, 1))
-                gap = self.param.h(x, u, self.dt) - self.param.h(x, np.zeros((dy, 1)), self.dt) - u
-                worst = max(worst, float(np.abs(gap).max() / (1.0 + np.abs(u).max())))
-        except Exception:  # h not evaluable at the test points: additivity unknown
-            return
-        if not np.isfinite(worst):
+        dx = self.dim_x
+        sd = np.sqrt(np.abs(np.diag(self.param.mQ)))[:, None]
+        worst = additive_gap(
+            lambda x, u: self.param.h(x, u, self.dt),
+            self.param.mz0[:dx],
+            np.sqrt(np.abs(np.diag(self.param.Pz0)))[:dx, None],
+            sd[dx:],
+            spread=3 * sd[:dx],
+        )
+        if worst is None:
             return
         self.additive_noise = worst <= 1e-9
         if not self.additive_noise:

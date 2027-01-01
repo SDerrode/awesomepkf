@@ -8,6 +8,7 @@ import numpy as np
 
 from awesomepkf.classes.matrix_diagnostics import InvertibleMatrix
 from awesomepkf.classes.matrix_diagnostics.tolerances import InvertibleTolerances
+from awesomepkf.utils.numerics import correlation_form
 
 __all__ = ["compute_errors"]
 
@@ -70,6 +71,12 @@ def _compute_quadratic_form(
 
         if not np.all(np.isfinite(Pk)):
             continue
+
+        # The form does not depend on the units of the variables: neither must the
+        # verdict on the inverse. Solve in units of the standard deviations.
+        if np.all(np.diag(Pk) > 0.0):
+            Pk, s = correlation_form(np.asarray(Pk, dtype=float))
+            ek = ek / s[:, None]
 
         try:
             Pk_inv = InvertibleMatrix(Pk).inverse()

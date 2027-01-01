@@ -11,13 +11,14 @@ import logging
 from collections.abc import Iterator
 
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve
+from scipy.linalg import LinAlgError
 
 from awesomepkf.classes.nonlinear_epkf import NonLinear_EPKF
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
+from awesomepkf.utils.numerics import solve_psd
 
 # NOTE: InvertibilityError, NumericalError and StepValidationError may propagate
 # from the inherited forward pass (cf. NonLinear_EPKF.process_filter); they are
@@ -203,6 +204,7 @@ class NonLinear_EPKS(NonLinear_EPKF):
             J = np.zeros((self.dim_x, dim_jnt))
             J[: self.dim_x, : self.dim_x] = self.eye_dim_x
 
+        weak_steps = 0
         for i in range(N_records - 2, -1, -1):
             cur = self.history[i]
             nxt = self.history[i + 1]
@@ -234,8 +236,9 @@ class NonLinear_EPKS(NonLinear_EPKF):
 
             # Gain
             try:
-                c, low = cho_factor(P_zz_npo)
-                Gn: np.ndarray = cho_solve((c, low), cross_X.T).T
+                GnT, weak = solve_psd(P_zz_npo, cross_X.T)
+                Gn: np.ndarray = GnT.T
+                weak_steps += weak
             except (LinAlgError, ValueError) as e:
                 raise CovarianceError(
                     f"Step {cur['k']}: Cholesky factorisation failed for "
@@ -287,6 +290,7 @@ class NonLinear_EPKS(NonLinear_EPKF):
                     self.history[i], title=f"EPKS smoothed step {cur['k']}"
                 )
 
+        self._warn_weak_gain(weak_steps, N_records)
         logger.info(
             "NonLinear_EPKS backward pass complete (N_records=%d).", N_records,
         )

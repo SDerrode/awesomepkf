@@ -5,7 +5,7 @@ from typing import ClassVar
 import numpy as np
 
 from awesomepkf.utils.exceptions import CovarianceError, ParamError
-from awesomepkf.utils.numerics import EPS_ABS
+from awesomepkf.utils.numerics import EPS_ABS, chol_psd
 
 __all__ = ["SetCPKF", "SetIto2000", "SetLERNER2002", "SetWAN2000", "SigmaPointsSet"]
 
@@ -91,9 +91,8 @@ class SigmaPointsSet(ABC):
         """
         Compute the lower Cholesky factor of ``P``.
 
-        If the standard decomposition fails due to numerical issues,
-        a small regularisation term ``EPS_ABS * I`` is added before
-        retrying.
+        ``P`` may be singular (the ``y`` part of an augmented state is known
+        exactly): see :func:`awesomepkf.utils.numerics.chol_psd`.
 
         Parameters
         ----------
@@ -108,18 +107,15 @@ class SigmaPointsSet(ABC):
         Raises
         ------
         CovarianceError
-            If Cholesky decomposition fails even after regularisation.
+            If ``P`` is not positive semi-definite.
         """
         try:
-            return np.linalg.cholesky(P)
-        except np.linalg.LinAlgError:
-            try:
-                return np.linalg.cholesky(P + EPS_ABS * np.eye(self.dim))
-            except np.linalg.LinAlgError as e:
-                raise CovarianceError(
-                    "Cholesky decomposition failed even after regularisation.",
-                    matrix_name="P",
-                ) from e
+            return chol_psd(P)
+        except np.linalg.LinAlgError as e:
+            raise CovarianceError(
+                "Cholesky decomposition failed: the matrix is not positive semi-definite.",
+                matrix_name="P",
+            ) from e
 
     def _normalize_weights(self, Wm: np.ndarray) -> np.ndarray:
         """

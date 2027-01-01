@@ -5,6 +5,7 @@ from scipy.linalg import cho_factor, cho_solve
 
 from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, StabilityMatrix
 from awesomepkf.utils.exceptions import CovarianceError, NumericalError, ParamError
+from awesomepkf.utils.numerics import drop_rounding
 
 __all__ = ["ParamLinear"]
 
@@ -285,7 +286,7 @@ class ParamLinear:
 
         self._A = self._Q2 @ cho_solve((c, low), np.eye(self.dim_xy))
         self._B = np.eye(self.dim_xy)
-        self._mQ = self._Q1 - self._A @ self._Q2.T
+        self._mQ = drop_rounding(self._Q1 - self._A @ self._Q2.T, self._Q1.diagonal(), floor=0.0)
 
         self._mz0 = np.zeros((self.dim_xy, 1))
         self._Pz0 = self._Q1.copy()

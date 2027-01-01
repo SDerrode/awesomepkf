@@ -246,26 +246,15 @@ class TestNonLinearUKSExceptionPolicy:
     def test_singular_predicted_covariance_raises(
         self, param_nl_classic_x2y1, monkeypatch,
     ):
-        """Forces a Cholesky failure in the backward pass by monkey-patching
-        ``cho_factor``, and verifies the resulting ``CovarianceError``
-        carries the structured ``(step, matrix_name)`` attributes and a
-        chained ``__cause__``. Parallels Linear_PKS's
-        ``test_singular_predicted_covariance_raises``."""
+        """Forces a failure of the gain solve (used in the backward pass only) and
+        verifies the resulting ``CovarianceError`` carries the structured
+        ``(step, matrix_name)`` attributes and a chained ``__cause__``."""
         from awesomepkf.classes import nonlinear_uks as uks_mod
 
-        original_cho_factor = uks_mod.cho_factor
-        call_count = {"n": 0}
-
-        def patched_cho_factor(M):
-            call_count["n"] += 1
-            # Let the forward pass succeed; raise only inside the backward.
-            # `cho_factor` is invoked by the parent for sigma-point Cholesky
-            # so we let several calls through before failing.
-            if call_count["n"] < 8:
-                return original_cho_factor(M)
+        def failing_solve(P, B, mean=None):
             raise np.linalg.LinAlgError("forced failure for test")
 
-        monkeypatch.setattr(uks_mod, "cho_factor", patched_cho_factor)
+        monkeypatch.setattr(uks_mod, "solve_psd", failing_solve)
 
         uks = NonLinear_UKS(param_nl_classic_x2y1, sigmaSet=SIGMA_SET, sKey=SEED)
         with pytest.raises(CovarianceError) as exc_info:

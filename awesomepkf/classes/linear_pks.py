@@ -37,7 +37,7 @@ from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
-from awesomepkf.utils.numerics import cho_factor, cho_solve
+from awesomepkf.utils.numerics import EPS, cho_factor, cho_solve, correlation_form, solve_psd
 
 # NOTE: ParamError, InvertibilityError, NumericalError and StepValidationError
 # may propagate from the inherited forward pass (cf. Linear_PKF.process_filter);
@@ -463,6 +463,7 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         J = np.zeros((d, 2 * d))
         J[:, :d] = np.eye(d)  # (I, -G_n) — identity block fixed
 
+    weak_steps = 0
     for i in range(N_records - 2, -1, -1):
         cur = s.history[i]      # time step n
         nxt = s.history[i + 1]  # time step n+1
@@ -474,23 +475,19 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         Cn: np.ndarray = P_n @ s._AT
         P_zz_npo: np.ndarray = s._A @ Cn + s._BmQBT
 
-        # Gain via Cholesky solve (numerically stabler than explicit inverse).
+        # A singular joint prior (augmented model, y a function of x) is legitimate:
+        # range(Cn^T) is in range(P_zz_npo). An indefinite one is a breakdown.
         try:
-            c, low = cho_factor(P_zz_npo)
-            Gn: np.ndarray = cho_solve((c, low), Cn.T).T  # (dim_xy, dim_xy)
+            GnT, weak = solve_psd(P_zz_npo, Cn.T)
+            Gn: np.ndarray = GnT.T
+            weak_steps += weak
         except (LinAlgError, ValueError) as e:
-            # A singular but positive semi-definite joint prior (augmented model,
-            # y a function of x) is legitimate: range(Cn^T) is in range(P_zz_npo),
-            # so the pseudo-inverse gain is exact. An indefinite one is a breakdown.
-            ev = np.linalg.eigvalsh(P_zz_npo)
-            if not np.all(np.isfinite(ev)) or ev[0] < -1e-12 * max(ev[-1], 1.0):
-                raise CovarianceError(
-                    f"Step {cur['k']}: PZZkp1_predict is not positive semi-definite "
-                    f"in backward pass.",
-                    matrix_name="PZZkp1_predict",
-                    step=cur["k"],
-                ) from e
-            Gn = Cn @ np.linalg.pinv(P_zz_npo, hermitian=True)
+            raise CovarianceError(
+                f"Step {cur['k']}: PZZkp1_predict is not positive semi-definite "
+                f"in backward pass.",
+                matrix_name="PZZkp1_predict",
+                step=cur["k"],
+            ) from e
 
         # ── Smoothed joint mean (same formula for both covariance variants) ──
         zs_n: np.ndarray = z_n + Gn @ (zs_npo - zp_npo)
@@ -532,6 +529,8 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
             rich_show_fields(s.history[i], title=f"Smoothed step {cur['k']}")
 
         zs_npo, Ps_npo = zs_n, Ps_n
+
+    s._warn_weak_gain(weak_steps, N_records)
 
 
 def _mbf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
@@ -583,6 +582,7 @@ def _mbf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
     )
     lam: np.ndarray = np.zeros((dx, 1))
     Lam: np.ndarray = np.zeros((dx, dx))
+    weak_steps = 0
 
     for n in range(NN, 0, -1):
         rec = s.history[n]
@@ -604,7 +604,9 @@ def _mbf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         F: np.ndarray = np.vstack((s.eye_dim_x, -Kn.T))    # [I_p; -K_n^T], (dz, dx)
         mu: np.ndarray = np.vstack((lam, Sinv_inn - Kn.T @ lam))
         Nmat: np.ndarray = F @ Lam @ F.T
+        size: np.ndarray = np.abs(F) @ np.sqrt(np.abs(Lam.diagonal()))
         Nmat[dx:, dx:] += Sinv                              # + diag(0, S^{-1})
+        size[dx:] += np.sqrt(Sinv.diagonal())
 
         # Time update n → n-1.
         lam = MT @ mu
@@ -617,8 +619,23 @@ def _mbf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         Xs: np.ndarray = Xf + Pf @ lam
         Ps: np.ndarray = Pf - Pf @ Lam @ Pf
         Ps = 0.5 * (Ps + Ps.T)
+        weak_steps += _cancelled(Pf, np.abs(MT) @ size, Ps)
         s._check_covariance(Ps, prev["k"], name="PXXkp1_smooth")
         s.history.update_record(n - 1, Xkp1_smooth=Xs, PXXkp1_smooth=Ps)
+    s._warn_weak_gain(weak_steps, N_records)
+
+
+def _cancelled(P: np.ndarray, size: np.ndarray, Ps: np.ndarray) -> bool:
+    """Whether the rounding of ``Ps = P - P Lam P`` can exceed 1e-4 of a variance of ``Ps``.
+
+    ``size`` bounds the square roots of the terms whose sum gave the diagonal of ``Lam``.
+    """
+    v, vs = P.diagonal()[: len(Ps)], Ps.diagonal()
+    terms = (np.abs(P[: len(Ps)]) @ size) ** 2
+    # shortcut: a variance that is all rounding, left by terms no larger than P, is taken for
+    # a component known exactly; compare with P - P Lam P in higher precision if that matters
+    exact = (vs <= 100 * EPS * v) & (terms <= 100 * v)
+    return bool(((EPS * terms > 1e-4 * vs) & ~exact).any())
 
 
 def _bf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
@@ -664,6 +681,7 @@ def _bf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
     Nmat: np.ndarray = np.zeros((dz, dz))
 
     P_pred: np.ndarray = s.zeros_dim_xy_xy.copy()
+    weak_steps = 0
 
     for n in range(NN, 0, -1):
         rec = s.history[n]
@@ -685,8 +703,10 @@ def _bf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         Psi: np.ndarray = np.vstack((s.eye_dim_x, -Kn.T)) @ MT
         mu = Psi @ mu
         mu[dx:] += Sinv_inn                       # + (0; S^{-1} iota_n)
+        size: np.ndarray = np.abs(Psi) @ np.sqrt(np.abs(Nmat.diagonal()))
         Nmat = Psi @ Nmat @ Psi.T
         Nmat[dx:, dx:] += Sinv                    # + diag(0, S^{-1})
+        size[dx:] += np.sqrt(Sinv.diagonal())
 
         # Predicted-level recovery at n. Rebuild the predicted joint moments:
         #   z_pred = (X_pred; y - iota),  P_pred = [[PXX, K S], [(K S)^T, S]].
@@ -701,6 +721,7 @@ def _bf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         z_s: np.ndarray = z_pred + P_pred @ mu
         Pzz_s: np.ndarray = P_pred - P_pred @ Nmat @ P_pred
         Ps: np.ndarray = 0.5 * (Pzz_s[:dx, :dx] + Pzz_s[:dx, :dx].T)
+        weak_steps += _cancelled(P_pred, size, Ps)
         s._check_covariance(Ps, rec["k"], name="PXXkp1_smooth")
         s.history.update_record(n, Xkp1_smooth=z_s[:dx], PXXkp1_smooth=Ps)
 
@@ -711,6 +732,9 @@ def _bf_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
     Xf0, Pf0 = rec0["Xkp1_update"], rec0["PXXkp1_update"]
     Ps0: np.ndarray = Pf0 - Pf0 @ Lam0 @ Pf0
     Ps0 = 0.5 * (Ps0 + Ps0.T)
+    if NN:
+        weak_steps += _cancelled(Pf0, np.abs(MT) @ size, Ps0)
+    s._warn_weak_gain(weak_steps, N_records)
     s._check_covariance(Ps0, rec0["k"], name="PXXkp1_smooth")
     s.history.update_record(0, Xkp1_smooth=Xf0 + Pf0 @ lam0, PXXkp1_smooth=Ps0)
 
@@ -786,7 +810,18 @@ def _dwy_backward_filter(s: _LinearPKSBase, N_records: int) -> dict:
     Mb: list = [None] * NN
     cb: list = [None] * NN
     for n in range(NN):
-        Abn = Sig[n] @ AT @ np.linalg.inv(Sig[n + 1])
+        try:
+            # inv succeeds on a matrix that is singular up to rounding
+            if np.linalg.eigvalsh(correlation_form(Sig[n + 1])[0])[0] <= 10 * len(A) * EPS:
+                raise LinAlgError("singular prior covariance")
+            Abn = Sig[n] @ AT @ np.linalg.inv(Sig[n + 1])
+        except LinAlgError as e:
+            raise CovarianceError(
+                f"Step {n + 1}: the prior covariance of Z is singular; the 2F and DWY "
+                "smoothers invert it. Use another method (RTS, BF, MBF or MF-info).",
+                matrix_name="PZZ_prior",
+                step=n + 1,
+            ) from e
         Ab[n] = Abn
         Qbn = Sig[n] - Abn @ Sig[n + 1] @ Abn.T
         Qb[n] = 0.5 * (Qbn + Qbn.T)
@@ -852,9 +887,11 @@ def _dwy_pass(s: _LinearPKSBase, N_records: int) -> None:
     Dn_list[0] = np.zeros((dx, dz))               # n = 0: gain undefined
     Xs[0], Ps[0] = xb[0], Pb[0]
     blk = s.zeros_dim_xy_xy.copy()
+    weak_steps = 0
     for n in range(1, NN + 1):
         try:
             c, low = cho_factor(Ppred[n - 1])
+            weak_steps += bool((c.diagonal() ** 2 < 1e-10 * Ppred[n - 1].diagonal()).any())
             Dn = cho_solve((c, low), (Pb[n] @ Mb[n - 1].T).T).T
         except (LinAlgError, ValueError) as e:
             raise CovarianceError(
@@ -870,6 +907,7 @@ def _dwy_pass(s: _LinearPKSBase, N_records: int) -> None:
         )
         Xs[n] = xb[n] + Dn @ resid
         Dn_list[n] = Dn
+    s._warn_weak_gain(weak_steps, N_records)
 
     # --- write smoothed quantities to history ---
     for n in range(N_records):
@@ -915,6 +953,9 @@ def _mf_twofilter_pass(s: _LinearPKSBase, N_records: int) -> None:
     def _inv_pd(P: np.ndarray, k: int, name: str) -> np.ndarray:
         try:
             c, low = cho_factor(P)
+            # the factorisation can succeed on a matrix that is singular up to rounding
+            if (c.diagonal() ** 2 <= 10 * dx * EPS * P.diagonal()).any():
+                raise LinAlgError("singular up to rounding")
             return cho_solve((c, low), eye_dx)
         except (LinAlgError, ValueError) as e:
             raise CovarianceError(
@@ -924,6 +965,7 @@ def _mf_twofilter_pass(s: _LinearPKSBase, N_records: int) -> None:
                 step=k,
             ) from e
 
+    weak_steps = 0
     for n in range(N_records):
         rec = s.history[n]
         Xf, Pf = rec["Xkp1_update"], rec["PXXkp1_update"]
@@ -941,6 +983,9 @@ def _mf_twofilter_pass(s: _LinearPKSBase, N_records: int) -> None:
         Ps = 0.5 * (Ps + Ps.T)
         s._check_covariance(Ps, rec["k"], name="PXXkp1_smooth")
         s.history.update_record(n, Xkp1_smooth=Xs, PXXkp1_smooth=Ps)
+        # the three informations cancel when they are far above the smoothed one
+        weak_steps += bool((np.diag(Ps) * np.diag(If + Ib + Iy)).max() > 1e10)
+    s._warn_weak_gain(weak_steps, N_records)
 
 
 def _mf_information_pass(s: _LinearPKSBase, N_records: int) -> None:
@@ -1034,6 +1079,7 @@ def _mf_information_pass(s: _LinearPKSBase, N_records: int) -> None:
 
     Th = np.zeros((dx, dx))
     th = np.zeros((dx, 1))
+    weak_steps = 0
     for n in range(N_records - 1, -1, -1):
         rec = s.history[n]
         if n < N_records - 1:
@@ -1048,26 +1094,43 @@ def _mf_information_pass(s: _LinearPKSBase, N_records: int) -> None:
         Xf, Pf = rec["Xkp1_update"], rec["PXXkp1_update"]
         if s.joseph:
             # Square-root Joseph: Theta = C^T C, pseudo-measurement z = C x + v
-            lam, V = np.linalg.eigh(Th)
-            keep = lam > max(lam.max(), 1.0) * dx * np.finfo(float).eps
+            # Theta for x in units of its filtered sd: its rank does not depend on the units
+            # (a component known exactly has none: the inverse root of its Theta does as well)
+            dg, dt = np.diag(Pf), np.diag(Th)
+            sc = np.sqrt(np.where(dg > 0.0, dg, 1.0 / np.where(dt > 0.0, dt, 1.0)))
+            lam, V = np.linalg.eigh(Th * np.outer(sc, sc))
+            keep = lam > lam.max() * dx * np.finfo(float).eps
             if keep.any():
-                C = (V[:, keep] * np.sqrt(lam[keep])).T        # (r, dx), full row rank
-                z = (V[:, keep] / np.sqrt(lam[keep])).T @ th   # C^T z = theta (theta in Im Theta)
+                C = (V[:, keep] * np.sqrt(lam[keep])).T / sc   # (r, dx), full row rank
+                # z - C Xf, from theta - Theta Xf
+                dz = (V[:, keep] / np.sqrt(lam[keep])).T @ (sc[:, None] * (th - Th @ Xf))
                 Gam = np.eye(C.shape[0]) + C @ Pf @ C.T
                 L = np.linalg.solve(Gam, C @ Pf).T             # Pf C^T Gam^-1
                 ILC = eye - L @ C
-                Xs = Xf + L @ (z - C @ Xf)
+                Xs = Xf + L @ dz
                 Ps = ILC @ Pf @ ILC.T + L @ L.T
             else:                                              # no information from the future
                 Xs, Ps = Xf.copy(), Pf.copy()
         else:
-            Ps = np.linalg.solve(eye + Pf @ Th, Pf)
+            try:
+                Ps = np.linalg.solve(eye + Pf @ Th, Pf)
+            except np.linalg.LinAlgError as e:
+                raise CovarianceError(
+                    f"Step {rec['k']}: I + P Theta is singular up to rounding in the information "
+                    "pass. Use method='MBF'.",
+                    matrix_name="I + P Theta",
+                    step=rec["k"],
+                ) from e
             Xs = Xf + Ps @ (th - Th @ Xf)
         Ps = 0.5 * (Ps + Ps.T)
         s._check_covariance(Ps, rec["k"], name="PXXkp1_smooth")
         s.history.update_record(
             n, Xkp1_smooth=Xs, PXXkp1_smooth=Ps, Thetak_backward=Th.copy()
         )
+        # theta - Theta x cancels when Theta is far above the information of the filter
+        sd = np.sqrt(np.maximum(np.diag(Pf), 0.0))
+        weak_steps += bool((np.abs(Th) * np.outer(sd, sd)).max() > 1e12)
+    s._warn_weak_gain(weak_steps, N_records)
 
 
 def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
@@ -1114,8 +1177,11 @@ def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
     try:
         cR, lowR = cho_factor(R)
         # Rounding can let the Cholesky of a singular R succeed (augmented models,
-        # smallest eigenvalue ~1e-18); its inverse would then be garbage.
-        if np.linalg.cond(R) * np.finfo(float).eps > 1.0:
+        # smallest eigenvalue ~1e-18); its inverse would then be garbage. R is measured in
+        # units of the predicted standard deviations: a noise far below the state loses as much.
+        rec = s.history[min(1, NN)]
+        sd = np.sqrt(np.concatenate([np.diag(rec["PXXkp1_predict"]), np.diag(rec["Skp1"])]))
+        if not np.linalg.cond(R / np.outer(sd, sd)) * EPS <= 1.0:
             raise LinAlgError("R is numerically singular")
         Rinv = cho_solve((cR, lowR), np.eye(dz))
     except (LinAlgError, ValueError) as e:
@@ -1134,6 +1200,8 @@ def _lifted_pass(s: _LinearPKSBase, N_records: int) -> None:
     mu0 = s.history[0]["Xkp1_update"]
     P0 = s.history[0]["PXXkp1_update"]
     try:
+        if np.linalg.eigvalsh(correlation_form(P0)[0])[0] <= 10 * dx * EPS:
+            raise LinAlgError("P_0 is singular up to rounding")
         cP0, lowP0 = cho_factor(P0)
         P0inv = cho_solve((cP0, lowP0), eye_dx)
     except (LinAlgError, ValueError) as e:

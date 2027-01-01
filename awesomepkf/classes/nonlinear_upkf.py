@@ -29,6 +29,8 @@ class NonLinear_UPKF(PKF):
     Extends :class:`PKF` by introducing the UPKF.
     """
 
+    _points_rounding = True
+
     def __init__(
         self,
         param,

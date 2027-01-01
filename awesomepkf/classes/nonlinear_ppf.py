@@ -10,16 +10,15 @@ import logging
 from collections.abc import Generator
 
 import numpy as np
-from scipy.linalg import LinAlgError, cholesky
+from scipy.linalg import cholesky
 
 from awesomepkf.classes._base_particle_filter import _BaseParticleFilter
-from awesomepkf.classes.matrix_diagnostics import CovarianceMatrix, InvertibleMatrix, cholesky_eps
 from awesomepkf.classes.pkf import PKFStep
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import (
-    InvertibilityError,
     StepValidationError,
 )
+from awesomepkf.utils.numerics import EPS, additive_gap, correlation_form
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +89,8 @@ class NonLinear_PPF(_BaseParticleFilter):
         ``mQ``, then computes:
 
         - ``P'_x = Q - M @ R^{-1} @ M^T`` (Schur complement of R in Q).
-        - ``L = cholesky(P'_x)`` for particle sampling.
+        - ``L`` with ``L L^T = P'_x`` for particle sampling (Cholesky, or an eigenvalue
+          square root without the directions that are 0 up to the rounding of ``Q``).
         - ``MRinv = M @ R^{-1}`` for correlation correction.
         - ``log_norm_const`` for the log-likelihood computation.
 
@@ -98,45 +98,34 @@ class NonLinear_PPF(_BaseParticleFilter):
         ------
         InvertibilityError
             If ``R`` is not invertible (diagnostic FAIL).
-        CovarianceError
-            If ``P'_x`` is not positive definite and Tikhonov regularisation
-            fails.
         """
         Q = self.param.mQ[: self.dim_x, : self.dim_x]
         M = self.param.mQ[: self.dim_x, self.dim_x :]
         R = self.param.mQ[self.dim_x :, self.dim_x :]
 
         # --- Inversion of R with full diagnostic ---
-        try:
-            R_inv = InvertibleMatrix(R).inverse()
-        except RuntimeError as e:
-            raise InvertibilityError(
-                "_precompute: R is not invertible — cannot continue.",
-                matrix_name="R",
-            ) from e
+        R_inv = self._inverse_noise(R)
 
         # --- Schur complement ---
-        P_prime_x_base = Q - M @ R_inv @ M.T
+        P_prime_x = Q - M @ R_inv @ M.T
 
-        # --- Validation and regularisation if needed ---
-        cov_diag = CovarianceMatrix(P_prime_x_base)
-        report = cov_diag.check()
-
-        if not report.is_valid:
-            P_prime_x = cov_diag.regularized()
+        # A state driven by the observation noise only is known exactly: what the
+        # subtraction leaves is the rounding of Q, amplified by the conditioning of R.
+        tol = min(10 * self.dim_xy * EPS * np.linalg.cond(correlation_form(R)[0]), 1e-6)
+        sd = np.sqrt(np.diag(Q))
+        sd[sd == 0.0] = 1.0
+        w, V = np.linalg.eigh(P_prime_x / sd / sd[:, None])
+        if w[0] > tol:
+            L = cholesky(P_prime_x, lower=True)
         else:
-            P_prime_x = P_prime_x_base
-        try:
-            cholesky(P_prime_x, lower=True)
-        except LinAlgError:  # positive definite in exact terms, not in float64
-            P_prime_x = CovarianceMatrix(P_prime_x).regularized(eps=cholesky_eps(P_prime_x))
+            L = sd[:, None] * V * np.sqrt(np.where(w > tol, w, 0.0))
 
         self._cached = {
             "Q": Q,
             "R": R,
             "R_inv": R_inv,
             "MRinv": M @ R_inv,
-            "L": cholesky(P_prime_x, lower=True),
+            "L": L,
             "log_norm_const": -0.5
             * (self.dim_y * np.log(2 * np.pi) + np.linalg.slogdet(R)[1]),
         }
@@ -165,23 +154,15 @@ class NonLinear_PPF(_BaseParticleFilter):
         self._additive_noise_checked = True
         self.additive_noise: bool | None = None
 
-        rng = np.random.default_rng(0)
-        d = self.dim_xy
-        mz0 = np.asarray(self.param.mz0, dtype=float).reshape(d, 1)
-        sd_z = np.sqrt(np.abs(np.diag(np.asarray(self.param.Pz0, dtype=float)))).reshape(d, 1)
-        sd_w = np.sqrt(np.abs(np.diag(np.asarray(self.param.mQ, dtype=float)))).reshape(d, 1)
-        zero_w = np.zeros((d, 1))
-        worst = 0.0
-        try:
-            for _ in range(6):
-                z = mz0 + 0.5 * sd_z * rng.standard_normal((d, 1))
-                w = sd_w * rng.standard_normal((d, 1))
-                gap = self.param.g(z, w, self.dt) - self.param.g(z, zero_w, self.dt) - w
-                scale = 1.0 + float(np.abs(w).max())
-                worst = max(worst, float(np.abs(gap).max()) / scale)
-        except Exception:  # g not evaluable at the test points: additivity unknown
-            return
-        if not np.isfinite(worst):
+        sd = np.sqrt(np.abs(np.diag(self.param.mQ)))[:, None]
+        worst = additive_gap(
+            lambda z, w: self.param.g(z, w, self.dt),
+            np.reshape(self.param.mz0, (-1, 1)),
+            np.sqrt(np.abs(np.diag(self.param.Pz0)))[:, None],
+            sd,
+            spread=3 * sd,
+        )
+        if worst is None:  # g not evaluable at the test points: additivity unknown
             return
 
         self.additive_noise = worst <= 1e-9

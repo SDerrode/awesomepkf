@@ -186,8 +186,8 @@ def _verify(M: np.ndarray, dim_x: int, dim_y: int, threshold: float = 1.0):
         off = np.abs(M[i]).sum() - abs(M[i, i])
         assert M[i, i] > off - 1e-9, f"Diagonal not dominant at row {i}"
 
-    # D invertible
-    assert abs(np.linalg.det(D)) > 1e-10, "D is not invertible"
+    # D invertible (its determinant says nothing: it scales like threshold ** dim_y)
+    assert np.linalg.eigvalsh(D).min() > 0.0, "D is not invertible"
 
     # A SDP
     eigs_A = np.linalg.eigvalsh(A)
@@ -246,7 +246,7 @@ def init_random_params(dim_x: int, dim_y: int, val_max: float, seed: int | None 
         mQ = generate_block_matrix(rng, dim_x, dim_y, val_max)
         mz0 = rng.standard_normal((dim_x + dim_y, 1))
         Pz0 = generate_block_matrix(rng, dim_x, dim_y, val_max)
-    except (ValueError, np.exceptions.AxisError) as e:
+    except (AssertionError, ValueError, np.exceptions.AxisError) as e:
         raise NumericalError(f"init_random_params failed: {e}") from e
     return mQ, mz0, Pz0
 

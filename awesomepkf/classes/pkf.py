@@ -27,7 +27,7 @@ from awesomepkf.utils.exceptions import (
     ParamError,
     StepValidationError,
 )
-from awesomepkf.utils.numerics import cho_factor, cho_solve
+from awesomepkf.utils.numerics import cho_factor, cho_solve, correlation_form, drop_rounding, psd_tol
 
 logger = logging.getLogger(__name__)
 _COV_TOL = CovarianceTolerances()  # the defaults CovarianceMatrix uses
@@ -144,6 +144,8 @@ class PKF:
     """
 
     strict_covariance: bool = False
+    # True if the covariances come from sigma points: they then carry the rounding of the means
+    _points_rounding: bool = False
 
     def __init__(
         self,
@@ -438,7 +440,9 @@ class PKF:
     # Covariance diagnostics
     # ------------------------------------------------------------------
 
-    def _check_covariance(self, mat: np.ndarray, k: int, name: str = "") -> None:
+    def _check_covariance(
+        self, mat: np.ndarray, k: int, name: str = "", ref: np.ndarray | None = None
+    ) -> None:
         """
         Check whether a matrix is a valid covariance matrix using
         :class:`CovarianceMatrix` diagnostics.
@@ -459,6 +463,9 @@ class PKF:
             Current time step index, used in log messages.
         name : str, optional
             Name of the matrix, used in log messages.
+        ref : np.ndarray, optional
+            Variances the matrix was computed from: an eigenvalue that is negative by
+            their rounding only is accepted.
 
         Raises
         ------
@@ -482,25 +489,22 @@ class PKF:
         if self.param.augmented:
             return
 
-        # Fast path, same verdict as the full report: a covariance is valid iff
-        # it is symmetric (within symmetry_fail), its diagonal is positive and
-        # its smallest eigenvalue is above eigenvalue_fail (the condition number
-        # never invalidates it). Building the full report took most of the
-        # filter's time.
-        tol = _COV_TOL
-        if mat.size == 1:
-            # 1 x 1: symmetric, and its eigenvalue is the entry itself
-            value = mat.flat[0]
-            if value > tol.diagonal_fail and value > tol.eigenvalue_fail:
-                return
-        mat_T = mat.T
-        if (
-            scale > 0
-            and np.abs(mat - mat_T).max() / scale <= tol.symmetry_fail
-            and mat.diagonal().min() > tol.diagonal_fail
-            and np.linalg.eigvalsh(0.5 * (mat + mat_T))[0] > tol.eigenvalue_fail
-        ):
+        # Fast path: a computed covariance is valid iff it is symmetric (within
+        # symmetry_fail) and has no eigenvalue below -psd_tol, relative to its largest
+        # eigenvalue (what the rounding of the other components leaves) or in its
+        # correlation form (any units), or relative to ``ref``. A singular covariance and a large condition
+        # number are valid. The full report took most of the filter's time.
+        if scale == 0.0 or (mat.size == 1 and mat.flat[0] >= 0.0):
             return
+        mat_T = mat.T
+        size = scale if ref is None else max(scale, ref.max())
+        if np.abs(mat - mat_T).max() / size <= _COV_TOL.symmetry_fail:
+            w, tol = np.linalg.eigvalsh(0.5 * (mat + mat_T)), psd_tol(len(mat))
+            if w[0] >= -tol * w[-1]:
+                return
+            s = correlation_form(mat)[1] if ref is None else np.sqrt(np.where(ref > 0.0, ref, scale))
+            if np.linalg.eigvalsh(0.5 * (mat + mat_T) / np.outer(s, s))[0] >= -tol:
+                return
 
         report = CovarianceMatrix(mat).check()
         if not report.is_valid:
@@ -539,6 +543,20 @@ class PKF:
                 result.eps_applied,
                 result.min_eigenvalue_before,
                 result.min_eigenvalue_after,
+            )
+
+    def _warn_weak_gain(self, weak_steps: int, n_records: int) -> None:
+        """Say once per backward pass that the smoothed covariances may be wrong."""
+        if weak_steps:
+            logger.warning(
+                "%s: the backward recursion loses digits at %d of %d steps, where a direction is "
+                "almost known exactly or the filtered covariance is far above the smoothed one: "
+                "the smoothed covariances can be wrong. On a linear model, compare with "
+                "Linear_PKS(method='MBF') if there are fewer noise sources than variables, and "
+                "with method='MF-info' if the prior is broad and the sensor accurate.",
+                self.__class__.__name__,
+                weak_steps,
+                n_records,
             )
 
     def _check_invertible(self, mat: np.ndarray, k: int, name: str = "") -> bool:
@@ -581,7 +599,12 @@ class PKF:
             if np.all(np.isfinite(sv)) and sv[-1] > 0 and sv[0] < _INV_FAST_COND * sv[-1]:
                 return True
 
-        report = InvertibleMatrix(mat).check()
+        # The matrices checked here are covariances: judge the correlation form, so
+        # that the verdict does not depend on the units (nor does Cholesky).
+        if np.isfinite(mat).all() and mat.diagonal().min() > 0.0:
+            report = InvertibleMatrix(correlation_form(mat)[0]).check()
+        else:
+            report = InvertibleMatrix(mat).check()
 
         if not report.is_valid:
             raise InvertibilityError(
@@ -663,7 +686,8 @@ class PKF:
             ) from e
 
         # Validate updated covariance — raises CovarianceError on failure
-        self._check_covariance(PXXkp1_update, k, name="PXXkp1_update")
+        PXXkp1_update = drop_rounding(PXXkp1_update, Sigma11.diagonal())
+        self._check_covariance(PXXkp1_update, k, name="PXXkp1_update", ref=Sigma11.diagonal())
 
         try:
             step = PKFStep(
@@ -780,7 +804,11 @@ class PKF:
         )
 
         # Validate updated covariance — raises CovarianceError on failure
-        self._check_covariance(PXXkp1_update_Joseph, k, name="PXXkp1_update_Joseph")
+        ref = PXXkp1_predict.diagonal()
+        if self._points_rounding:
+            ref = ref + np.abs(Xkp1_predict[:, 0]) * np.sqrt(np.abs(ref))
+        PXXkp1_update_Joseph = drop_rounding(PXXkp1_update_Joseph, ref)
+        self._check_covariance(PXXkp1_update_Joseph, k, name="PXXkp1_update_Joseph", ref=ref)
 
         try:
             step = PKFStep(

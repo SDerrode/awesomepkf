@@ -38,7 +38,7 @@ covariance ``B mQ B^T`` of the input ``param``; the E-step model uses ``B = I``.
 
 E-step
 ------
-Run the **variational** linear smoother (``method="VAR"``) to get the smoothed
+Run a linear smoother (``method="RTS"``) to get the smoothed
 latent means ``x̂_n = E[X_n | y_{1:N}]`` (``Xkp1_smooth``). The regressor of the
 learned column is the **observed** ``y_n``, so — unlike the noise M-step — no
 smoothed covariance/cross-covariance is needed: only the means enter.
@@ -94,7 +94,8 @@ from awesomepkf.learning.em_partial_noise import (
     _gaussian_loglik,
     _linear_param,
 )
-from awesomepkf.utils.exceptions import NumericalError, ParamError
+from awesomepkf.utils.exceptions import CovarianceError, NumericalError, ParamError
+from awesomepkf.utils.numerics import correlation_form, psd_tol
 
 __all__ = [
     "BackActionLRT",
@@ -163,9 +164,9 @@ class BackActionLRT:
 
 
 def _effective_Q(Q) -> np.ndarray:
-    """Symmetrised, slightly regularised process covariance used by the E-step."""
+    """Symmetrised process covariance used by the E-step, each variance raised by 1e-9 of itself."""
     Q = np.asarray(Q, dtype=float)
-    return 0.5 * (Q + Q.T) + 1e-9 * np.eye(Q.shape[0])
+    return 0.5 * (Q + Q.T) + 1e-9 * np.diag(np.diag(Q))
 
 
 def _y_loglik(Y, A, Q, mz0, Pz0, dim_x) -> float:
@@ -234,11 +235,13 @@ def _maximize_blocks(Y, A, Q, mz0, Pz0, dim_x, learn_back_action, learn_obs_memo
     rows = slice(None) if (learn_back_action and learn_obs_memory) else (
         slice(None, dim_x) if learn_back_action else slice(dim_x, None))
     A = np.asarray(A, dtype=float)
-    shape = A[rows, dim_x:].shape
+    # theta is A with each variable measured in units of its noise
+    sd = np.sqrt(np.diag(Q))
+    unit = (sd[:, None] / sd)[rows, dim_x:]
 
     def build(theta):
         A_t = A.copy()
-        A_t[rows, dim_x:] = theta.reshape(shape)
+        A_t[rows, dim_x:] = theta.reshape(unit.shape) * unit
         return A_t
 
     def neg_ll(theta):
@@ -247,7 +250,7 @@ def _maximize_blocks(Y, A, Q, mz0, Pz0, dim_x, learn_back_action, learn_obs_memo
 
     best_A, best_ll = None, -np.inf
     for A0 in starts:
-        theta0 = np.asarray(A0, dtype=float)[rows, dim_x:].ravel()
+        theta0 = (np.asarray(A0, dtype=float)[rows, dim_x:] / unit).ravel()
         with np.errstate(all="ignore"):
             res = minimize(neg_ll, theta0, method="BFGS", options={"gtol": 1e-7})
         for theta in (theta0, res.x):
@@ -309,6 +312,8 @@ def estimate_dynamics_em(
     ------
     ParamError
         If ``data`` has fewer than two steps.
+    CovarianceError
+        If the noise covariance ``B mQ B^T`` is singular.
     NumericalError
         If the observed second-moment ``S_yy = Σ_n y_n y_n^T`` is singular.
     """
@@ -326,6 +331,12 @@ def estimate_dynamics_em(
     A_xx = A[:dim_x, :dim_x].copy()   # fixed
     A_yx = A[dim_x:, :dim_x].copy()   # fixed
     Q = _effective_Q_of(param)        # B mQ B^T: the noise covariance of the model
+    if np.linalg.eigvalsh(correlation_form(Q)[0])[0] <= psd_tol(dim_x + dim_y):
+        raise CovarianceError(
+            "estimate_dynamics_em: the noise covariance B mQ B^T is singular. EM needs a noise on "
+            "every variable: without it an iteration cannot move the coefficients.",
+            matrix_name="BmQBT",
+        )
     Qe = _effective_Q(Q)              # the covariance the E-step uses
     Q_xx, Q_xy = Qe[:dim_x, :dim_x], Qe[:dim_x, dim_x:]
     Q_yx, Q_yy = Qe[dim_x:, :dim_x], Qe[dim_x:, dim_x:]
@@ -336,9 +347,10 @@ def estimate_dynamics_em(
     converged = False
     it = 0
     for it in range(1, max_iter + 1):
-        # ---- E-step: VAR smoother with the current A ----
+        # ---- E-step: smoothed means with the current A. RTS gives those of VAR, which
+        # loses digits when a noise is far below the predicted variance ----
         em_param = _linear_param(dim_x, dim_y, A, Qe, mz0, Pz0)
-        smoother = Linear_PKS(em_param, sKey=sKey, method="VAR")
+        smoother = Linear_PKS(em_param, sKey=sKey, method="RTS")
         smoother.process_N_data_smoother(N=None, data_generator=iter(records))
         hist = smoother.history._history
 

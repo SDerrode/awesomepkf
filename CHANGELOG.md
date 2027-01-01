@@ -9,7 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Results change for the cases below. Every output of the shipped models is the same bit for bit.
+Results change for the cases below. On the shipped models:
+- The sigma-point filters on `model_x1_y1_LotkaVolterra_augmented` no longer stop on a covariance (up to 12 runs in
+  30 did with N = 500), and their estimates can change visibly on long records. A run of 1000 steps can still stop
+  when the simulated populations explode.
+- The other augmented models change at the rounding level (below 1e-9 in relative terms), and so
+  does `MF-info` with `joseph=True`. The partial-dynamics EM and the back-action LRT change by about
+  1e-7, more on an `A_xy` that the data hardly determine.
+- `NonLinear_EPKS` and `NonLinear_UPKS` now run on the augmented models.
+- `NonLinear_PPS` records a variance of 0 instead of 1e-8 at the few steps of `model_x1_y1_LotkaVolterra_pairwise`
+  where a single particle is left.
+- Every other output is the same bit for bit.
 
 ### Fixed
 - `NonLinear_UKF` and `NonLinear_UKS` on a linear model whose transition block `F` is singular (e.g. a state
@@ -27,6 +37,57 @@ Results change for the cases below. Every output of the shipped models is the sa
 - Now refused with `ParamError`: an infinite observation (every later estimate was NaN), a control sequence
   shorter than the data in the linear smoothers (the end was taken as zero), and `mQ`, `mz0` or `Pz0` of the
   wrong size or not finite in `ParamNonLinear`. A flat `mz0` is accepted there.
+- **Results that depended on the units of the variables**, because a threshold was absolute:
+  - Sigma points: when the Cholesky of a covariance failed, `1e-12 * I` was added, which is large for a state in
+    small units (error of 14 % on an augmented model scaled by 1e-5) and too small for one in large units, where
+    the filter stopped. The factor of a singular covariance is now computed directly.
+  - `Linear_PKS(method="MF-info", joseph=True)` ignored the future observations when the state was in large units.
+  - Partial-dynamics EM and back-action LRT: `1e-9 * I` was added to `Q`, more than the variance of `y` when `y`
+    is in small units. Each variance is now raised by 1e-9 of itself, and the smoothed means come from `RTS`, which
+    stays accurate when a state has almost no noise.
+  - Back-action LRT: the maximisation stopped short when `x` and `y` had units a thousand times apart and the state
+    had two components or more. `estimate_dynamics_em` alone, and the LRT with `polish=False`, still stop at an
+    iteration that depends on the units (`tol` is relative to the log-likelihood).
+  - NEES and NIS were infinite, and `Linear_PKF` could stop, when two variables had units about 1e8 apart.
+  - The UKF on non-additive noise dropped a noise of variance below 1e-12.
+  - `Linear_PKS(method="VAR")` could refuse a regular noise covariance.
+- **A singular covariance is valid**: a state without noise, fewer noise sources than variables, or a component
+  known exactly. It was accepted or refused according to rounding, and regularised during the run, which could
+  change the other variances. It now gives the status `WARNING`. If rounding alone made it indefinite, only the
+  components at fault are repaired. What each method does then:
+  - The filters are exact to rounding (`NonLinear_UKF` and `NonLinear_UPKF` can still stop with an error on a few
+    models with fewer noise sources than variables), and all the smoothers except `2F`, `DWY` and `VAR` are when a component is
+    known exactly.
+  - `2F`, `DWY` and `VAR` raise `CovarianceError` when a matrix they invert is singular up to rounding. They
+    sometimes returned wrong numbers.
+  - `estimate_dynamics_em` and `back_action_lrt` raise `CovarianceError` when the noise covariance `B mQ B^T` is
+    singular: EM cannot move the rows of `A` that have no noise.
+  - The innovation covariance must still be invertible.
+- **Smoothers that lose digits now say so**, once per run; the numbers are unchanged. The smoothed covariances can
+  be wrong in two cases:
+  - A combination of components is *nearly* known (fewer noise sources than variables): `RTS`, `MF-info`, `2F`,
+    `DWY`, `NonLinear_EPKS`, `NonLinear_UPKS`, `NonLinear_UKS`. `MBF` is accurate there.
+  - The prior is broad and the sensor accurate: `BF` and `MBF`, whose variances can be wrong by many orders of
+    magnitude. `MF-info` is accurate there.
+  - The check is a bound: it can warn on a result that is right, and it misses some cases. `2F`, `DWY` and `VAR`
+    can be inaccurate without a warning when the noises have very different sizes. The smoothed mean of `VAR` was
+    off by up to 3 standard deviations on a constant-acceleration model with a small process noise.
+- `NonLinear_UKF` and `NonLinear_UKS` stopped, or refused the model, when the state was far from zero (offset of
+  1e4 standard deviations) on an augmented model, or when a component was known exactly and the noises correlated.
+- `NonLinear_PPF`: the noise of the proposal was slightly wrong when two observation noises were almost equal. The
+  particle filters also accept observations whose units are 1e8 apart.
+- A matrix that is not a covariance is refused whatever the units (up to 1e12 apart): negative variance, zero
+  variance with a non-zero covariance, asymmetry, negative eigenvalue of the correlation matrix. Large units on
+  another variable could hide the last two.
+- `NonLinear_EPKS` and `NonLinear_UPKS` stopped during the backward pass of every augmented model.
+- Detection of non-additive noise (UKF, PF, PPF): a small multiplicative noise, or one hidden by a sharp prior,
+  was taken for additive. A test point where the model cannot be evaluated is skipped; if none can be, the UKF
+  runs its augmented form, with a warning. The verdict no longer depends on the units or on their origin, as long
+  as the noise is larger than the rounding of the model's output.
+- Particle filters and smoothers: a covariance that is 0 because all the weight is on one particle was replaced by
+  1e-8. It is now recorded as 0 (the NEES is then infinite), with a warning.
+- `init_random_params` refused well-conditioned covariances when `val_max` is small and `dim_y` large (from `dim_y` = 4
+  at `val_max` = 0.01).
 
 ### Added
 - Warnings when a result may be wrong: `NonLinear_PF` when the observation noise is not additive (attribute
@@ -35,6 +96,9 @@ Results change for the cases below. Every output of the shipped models is the sa
 - `read_unknown_file(..., has_header=None)`: say whether the first line holds the names instead of guessing.
 
 ### Changed
+- `CovarianceTolerances`: `eigenvalue_warn` and `eigenvalue_fail` apply to the correlation matrix, and the default
+  of `eigenvalue_fail` is `None` (100 n times the machine precision). The matrix fails below `-eigenvalue_fail`,
+  which must not be negative. `diagonal_fail` is removed.
 - `latex_model()`, and the model catalogue built from it, print the noise covariance `Q` with 4 significant
   digits instead of 2 decimals. The old rounding changed entries by up to 100 % (small ones were printed
   as 0), so a reader could not rebuild a model from its page. For classic and augmented models the Jacobian
@@ -62,6 +126,8 @@ Results change for the cases below. Every output of the shipped models is the sa
 - `test_oracles.py` checks the filters, smoothers, sigma-point sets, particle weights, EM steps and metrics
   against independent computations (dense Gaussian conditioning, one step recomputed, hand values).
 - `test_guards.py` checks the cases of **Fixed** and the new warnings.
+- `test_scale_invariance.py` runs the filters, smoothers, EM, metrics and diagnostics in several units, and on
+  singular covariances.
 
 ## [2.19.0] - 2026-12-12
 
