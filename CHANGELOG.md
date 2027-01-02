@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Only two paper scripts change; the library gives the same results.
+
+### Fixed
+- `experiments/paper_tsp/run_paper_section5.py` and `run_paper_section5_enso.py` start the filters from the training
+  mean. They started from the first test pair, so the filters were given the true first value of the state they have to
+  estimate. S&P 500, before and after: MSE 1.2639 / 1.4034 / 1.2191 to 1.2639 / 1.4041 / 1.2206 (EPKF / UPKF / PPF).
+  ENSO, a shorter test record: 0.7024 / 0.7431 / 0.6585 to 0.7102 / 0.7628 / 0.6548. The ranking of the filters does
+  not change.
+
 ## [2.20.0] - 2027-01-01
 
 Results change for the cases below. On the shipped models:

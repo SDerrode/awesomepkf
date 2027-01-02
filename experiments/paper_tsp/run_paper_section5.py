@@ -375,7 +375,7 @@ def main():
     # ── 4. Build PKF param from NN model ─────────────────────────────────────
     p = nn_model.get_params().copy()
     dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
-    p["mz0"] = test_data[0].reshape(2, 1)   # init at first test point
+    p["mz0"] = train_data.mean(axis=0).reshape(2, 1)   # training mean: no test value is used
     p["Pz0"] = nn_model.mQ.copy() * 5        # slightly diffuse
 
     param = ParamNonLinear(0, dim_x, dim_y, **p)
