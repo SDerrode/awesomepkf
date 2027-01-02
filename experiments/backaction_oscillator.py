@@ -9,7 +9,7 @@ x' = x - (Qxy/Qyy) y removes R^xy. Their best likelihoods are therefore equal, a
 'Axy_only' gain only shows that its 3-start Nelder-Mead stopped before the maximum: do not read
 it as a split of the gain between R^xy and A^xy.
 
-Self-contained. Prints stats; --fig writes backaction_poles.pdf."""
+Self-contained. Prints stats and writes backaction_poles.pdf; --replot redraws it from the saved results."""
 from pathlib import Path
 
 import numpy as np

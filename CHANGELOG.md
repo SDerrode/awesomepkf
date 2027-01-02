@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.1] - 2027-01-02
+
 Only scripts in `experiments/` change; the library gives the same results.
 
 ### Added
@@ -36,6 +38,10 @@ Only scripts in `experiments/` change; the library gives the same results.
   estimate. S&P 500, before and after: MSE 1.2639 / 1.4034 / 1.2191 to 1.2639 / 1.4041 / 1.2206 (EPKF / UPKF / PPF).
   ENSO, a shorter test record: 0.7024 / 0.7431 / 0.6585 to 0.7102 / 0.7628 / 0.6548. This fix alone
   does not change the ranking of the filters.
+
+### Documentation
+- `experiments/README.md` gives 3.78, not 3.79, for the mean statistic of the x2y2 case of `lrt_vector.py` (3.7846,
+  rounded twice). The usage lines of `em_observability.py` and `backaction_oscillator.py` name options that exist.
 
 ## [2.20.0] - 2027-01-01
 

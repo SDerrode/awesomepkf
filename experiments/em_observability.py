@@ -12,7 +12,7 @@ Both are stationary. Same partial-EM protocol as em_identification.py: freeze
 A^xx, A^yx, Q; start from the classical init A^xy = A^yy = 0; E-step is the VAR
 smoother, M-step the closed-form regression on the observed y_n.
 
-Usage:  python em_observability.py [--N 2000] [--iters 100] [--seeds 50]
+Usage:  python em_observability.py [--Ns 2000 8000] [--iters 60] [--inits 6]
 """
 from __future__ import annotations
 
