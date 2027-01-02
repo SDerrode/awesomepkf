@@ -160,6 +160,13 @@ def _settled(P_new: np.ndarray, P: np.ndarray) -> bool:
     return bool((np.abs(P_new - P) <= 1e-15 * np.outer(sd, sd)).all())
 
 
+def _conditioned(P, G):
+    """Covariance of ``x - G y`` from that of ``(x, y)``: symmetric, with no difference of terms."""
+    W = np.hstack([np.eye(len(G)), -G])
+    P = W @ P @ W.T
+    return 0.5 * (P + P.T)
+
+
 def _filter(Y, A, Q, mz0, Pz0, dim_x):
     """Pairwise Kalman filter on a full record: ``(m, Ps, loglik)``.
 
@@ -177,7 +184,7 @@ def _filter(Y, A, Q, mz0, Pz0, dim_x):
     m = np.empty((R, dx))
     G = P0[:dx, dx:] @ np.linalg.inv(P0[dx:, dx:])   # condition the prior on y_0
     m[0] = m0[:dx] + G @ (Y[0] - m0[dx:])
-    Ps = [P0[:dx, :dx] - G @ P0[dx:, :dx]]
+    Ps = [_conditioned(P0, G)]
     quad = logdet = 0.0
     n, settled = 1, False
     while n < R and not settled:
@@ -186,7 +193,7 @@ def _filter(Y, A, Q, mz0, Pz0, dim_x):
         S_inv = np.linalg.inv(c)
         S_inv = S_inv.T @ S_inv
         G = Pp[:dx, dx:] @ S_inv
-        P = Pp[:dx, :dx] - G @ Pp[dx:, :dx]
+        P = _conditioned(Pp, G)
         step_logdet = 2.0 * float(np.log(np.diag(c)).sum())
         settled = _settled(P, Ps[-1])
         Ps.append(P)
@@ -226,7 +233,8 @@ def _e_step(Y, A, Q, mz0, Pz0, dim_x):
             J = np.linalg.solve(A_x @ PAt + Q, PAt.transpose(0, 2, 1)).transpose(0, 2, 1)
         except np.linalg.LinAlgError as exc:
             raise NumericalError(
-                "Innovation covariance S is not positive-definite in the E-step.",
+                "The covariance of y_0 is singular, or an innovation covariance S is not "
+                "positive-definite, in the E-step.",
                 matrix_name="Skp1",
             ) from exc
         W = np.eye(dx) - J @ A_x

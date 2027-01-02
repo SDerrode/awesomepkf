@@ -20,10 +20,11 @@ smoothed means move by less than 1e-11 standard deviation.
 
 ### Changed
 - The partial EM (`estimate_noise_em`, `estimate_dynamics_em`) filters and smooths arrays instead of building a smoother
-  at each iteration: 11 to 16 times faster on 500 steps. The estimates agree with the previous ones to 1e-12. With a
-  very small observation noise the smoothed variances are more accurate (relative error 2e-16 instead of 1e-4 for a
-  noise of 1e-12). `sKey`, which had no effect on the estimates, is not used any more. An infinite `y`, or a
-  `y` of the wrong size, raises `ParamError`.
+  at each iteration: about 10 times faster on 500 steps. On the shipped models the estimates agree with the previous
+  ones to 1e-11. In `estimate_dynamics_em`, a very small observation noise gives more accurate smoothed variances
+  (relative error 2e-16 instead of 1e-4 for a noise of 1e-12). `sKey`, which had no effect on the estimates, is not
+  used any more. An infinite `y`, or a `y` of the wrong size, raises `ParamError`; a run that diverges raises
+  `NumericalError`.
 - `back_action_lrt` is 2 to 6 times faster. The statistic is the same to 1e-11; `A_xy`, where the optimiser stops, can
   move by about 1e-5 on coefficients that the data hardly determine.
 - `NonLinear_PPS` runs 3 to 5 times faster with 300 particles, and its backward pass needs less memory.
@@ -34,6 +35,9 @@ smoothed means move by less than 1e-11 standard deviation.
 
 ### Fixed
 Results change for the cases below.
+- `back_action_lrt` could return `stat = 0` and `p = 1` without a warning, on stable models with `dim_x` and `dim_y`
+  of 2 or more: rounding errors grew along the record in its log-likelihood. On three such models with 200 steps, two
+  gave 0 instead of 0.87 and 0.40. A result with `loglik_free = -1e300` in 2.20.1 or before is such a case.
 - `Linear_PKF` on a model with a control matrix `G` ignored the control without a word. It now applies `u`, and warns
   when `G` is set and `u` is not given. The other filters still ignore it on a linear model, and now say so.
 - `N` counts the steps, whatever their index. It was compared with the index given by the data: on records numbered from

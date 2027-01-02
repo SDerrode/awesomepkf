@@ -38,10 +38,12 @@ from awesomepkf.learning.em_partial_dynamics import (
     back_action_lrt,
     estimate_dynamics_em,
 )
-from awesomepkf.learning.em_partial_noise import _e_step, estimate_noise_em
+from awesomepkf.learning.em_partial_noise import _e_step, _linear_param, _settled, estimate_noise_em
 from awesomepkf.models.linear import ModelFactoryLinear
 from awesomepkf.models.linear._amq import LinearAmQ
 from awesomepkf.models.nonlinear import ModelFactoryNonLinear
+from awesomepkf.tests._loglik import gaussian_loglik
+from awesomepkf.utils.exceptions import NumericalError
 from awesomepkf.utils.metrics import compute_errors
 
 SIGMA_SETS = ["wan2000", "cpkf", "lerner2002", "ito2000"]
@@ -643,6 +645,65 @@ def test_em_e_step_keeps_its_digits_when_a_noise_is_tiny():
     Y = np.random.default_rng(0).normal(size=(30, 1))
     _, Ps, _, _ = _e_step(Y, A, Q, np.zeros(2), np.eye(2), 1)
     np.testing.assert_allclose(Ps[1:-1, 0, 0], 1.0 / (1.0 + 0.49e12), rtol=1e-12)
+
+
+@pytest.mark.parametrize("A, u", [
+    ([[0.1, 1.0, 0.0, 0.0], [-0.2, -0.7, 0.0, 0.0], [-0.9, 0.3, 0.0, -0.3], [0.3, 0.7, 1.0, 0.5]], [0, 2, -1, 0]),
+    ([[-0.2, -0.5, 0.0, 0.0], [0.0, -0.9, 0.0, 0.0], [-1.0, -0.6, -1.0, 1.0], [0.3, -0.6, -0.4, -0.3]], [-1, 2, 0, -1]),
+    ([[-0.8, 0.6, 0.0, 0.0], [-1.0, 0.8, 0.0, 0.0], [0.9, -1.0, -0.3, 0.8], [1.0, 0.1, 0.1, 0.1]], [-2, 1, -1, 0]),
+])
+def test_em_rounding_does_not_grow_with_the_record(A, u):
+    """Stable models on which the asymmetry of ``P`` used to grow, until the statistic was 0."""
+    p = _linear_param(2, 2, np.array(A), np.outer(u, u) + 0.1 * np.eye(4), np.zeros((4, 1)), np.eye(4))
+    data = Linear_PKF(p, sKey=1).simulate_N_data(200)
+    expected = gaussian_loglik(_filter(Linear_PKF(p), data))
+    for estimate in (estimate_noise_em, estimate_dynamics_em):
+        assert estimate(p, data, max_iter=1).loglik[0] == pytest.approx(expected, abs=1e-6)
+    assert back_action_lrt(p, data).stat > 0.1
+
+
+def test_em_e_step_with_an_almost_singular_noise():
+    A = np.array([[-0.2, -0.3, -0.8], [0.7, 0.8, 0.3], [0.1, 0.7, 0.5]])
+    Q = 9.0 * np.ones((3, 3)) + 1e-6 * np.eye(3)
+    Y = np.random.default_rng(1).normal(size=(60, 2)) @ np.linalg.cholesky(Q[1:, 1:]).T
+    xs, Ps, _, _ = _e_step(Y, A, Q, np.zeros(3), np.eye(3), 1)
+    rts = Linear_PKS(_linear_param(1, 2, A, Q, np.zeros((3, 1)), np.eye(3)))
+    h = _smooth(rts, [(n, None, y[:, None]) for n, y in enumerate(Y)])
+    sd = np.sqrt([r["PXXkp1_smooth"][0, 0] for r in h])
+    assert (np.abs(xs[:, 0] - [r["Xkp1_smooth"][0, 0] for r in h]) < 1e-3 * sd).all()
+    np.testing.assert_allclose(Ps[:, 0, 0], sd**2, rtol=1e-3)
+
+
+def test_settled_looks_at_each_variable_in_its_units():
+    P = np.diag([1e10, 1e-10])
+    assert _settled(P, P)
+    assert not _settled(P, np.diag([1e10, 1.1e-10]))
+    assert not _settled(P, P * (1.0 + 1e-12))
+
+
+def test_em_e_step_refuses_values_that_overflow():
+    with pytest.raises(NumericalError, match="not finite"):
+        _e_step(np.full((5, 1), 1e200), np.eye(2) * 0.5, np.eye(2), np.zeros(2), np.eye(2), 1)
+
+
+@pytest.mark.parametrize("cls, kw", [
+    (NonLinear_EPKS, {}), (NonLinear_UPKS, {"sigmaSet": "wan2000"}), (NonLinear_UKS, {"sigmaSet": "wan2000"}),
+])
+def test_a_smoother_is_reusable_after_a_failed_run(cls, kw):
+    """The moments kept for the backward pass do not stay when the forward pass fails."""
+    p = _nonlinear("model_x1_y1_Sinus_classic")
+    sim = NonLinear_EPKF(p, sKey=3).simulate_N_data(6)
+    smoother = cls(p, **kw)
+
+    def broken():
+        yield from sim[:3]
+        raise RuntimeError("source lost")
+
+    with pytest.raises(Exception, match=r"source lost|Unexpected runtime error"):
+        smoother.process_N_data_smoother(None, broken())
+    assert smoother._predictions is None
+    again, new = _smooth(smoother, sim), _smooth(cls(p, **kw), sim)
+    np.testing.assert_array_equal([r["Xkp1_smooth"] for r in again], [r["Xkp1_smooth"] for r in new])
 
 
 @pytest.mark.parametrize("name", ["model_x1_y1_AQ_pairwise", "model_x2_y2_AQ_pairwise", "model_x3_y1_AQ_pairwise"])
