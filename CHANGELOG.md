@@ -9,14 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Only two paper scripts change; the library gives the same results.
+Only scripts in `experiments/` change; the library gives the same results.
+
+### Added
+- `experiments/em_realdata.py` prints two checks of its verdict, at the same VAR order: a residual bootstrap and a Wald
+  test robust to heteroskedasticity. Both agree with the seven verdicts. When the noise variance depends on the past, as
+  it does for returns, only the Wald test stays close to its 5 % level. False alarms on 600 simulated series: 7 %
+  against 15 % for the chi-squared test that gives the verdict (order 2, N = 400), and about 9 % against 45 % in the
+  setting of the S&P 500 (order 7, N = 4024). On that series, read the Wald test.
+- `experiments/paper_tsp/check_alpha_training.py` compares `alpha` = 0.25, 0.5 and 1 for the UPKF without the test
+  period. `alpha = 1` has the lowest MSE on the last quarter of both training records, with a model fitted on the first
+  three quarters (S&P 500: 1.1431, 0.9676, 0.9212; ENSO: 0.7334, 0.6272, 0.5719).
+
+### Changed
+- The scripts of `experiments/paper_tsp` run the UPKF and the UKF with `alpha = 1` instead of the library default 0.25.
+  With `kappa = 0` and `beta = 2`, every sigma-point weight is then zero or positive, so the predicted covariances are
+  positive semi-definite by construction; with 0.25 the central weights are -15 and about -12.06. MSE of the UPKF: S&P
+  500 from 1.4041 to 1.2299, ENSO from 0.7628 to 0.6089. Against 2.20.0, which gave 1.4034 and
+  0.7431, the UPKF goes from last of the three filters to second on the S&P 500 and to first on ENSO. Appendix E
+  changes slightly (UPKF on `model_x2_y1_pairwise`: MSE 0.1450 to 0.1453, NEES 1.9243 to 1.9468), and the tables of
+  Section 4 keep the same printed values. The library default does not change.
 
 ### Fixed
 - `experiments/paper_tsp/run_paper_section5.py` and `run_paper_section5_enso.py` start the filters from the training
   mean. They started from the first test pair, so the filters were given the true first value of the state they have to
   estimate. S&P 500, before and after: MSE 1.2639 / 1.4034 / 1.2191 to 1.2639 / 1.4041 / 1.2206 (EPKF / UPKF / PPF).
-  ENSO, a shorter test record: 0.7024 / 0.7431 / 0.6585 to 0.7102 / 0.7628 / 0.6548. The ranking of the filters does
-  not change.
+  ENSO, a shorter test record: 0.7024 / 0.7431 / 0.6585 to 0.7102 / 0.7628 / 0.6548. This fix alone
+  does not change the ranking of the filters.
 
 ## [2.20.0] - 2027-01-01
 

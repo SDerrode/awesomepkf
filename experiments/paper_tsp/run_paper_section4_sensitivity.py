@@ -25,10 +25,11 @@ from awesomepkf.utils.metrics import compute_errors
 N           = 1000
 N_PARTICLES = 500
 SIGMA_SET   = "wan2000"
+ALPHA       = 1.0   # sigma-point weights all >= 0 (the library default is 0.25)
 SEEDS       = list(range(30))
 
 def _build_param():
-    model = ModelFactoryNonLinear.create("model_x1_y1_pairwise")
+    model = ModelFactoryNonLinear.create("model_x1_y1_pairwise", alpha=ALPHA)
     return ParamNonLinear.from_model(model)
 
 def _run_filter(filt, N, data_gen=None):

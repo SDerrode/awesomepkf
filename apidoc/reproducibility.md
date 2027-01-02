@@ -12,7 +12,7 @@ pip install -e .
 ```
 
 The scripts import only the public library and are deterministic; their default parameters are
-the published ones.
+the published ones, except for the TSP scripts (see the note below).
 
 ## Nonlinear extensions of the Gaussian pairwise Kalman filter (TSP)
 
@@ -21,6 +21,11 @@ filter*, preprint submitted to IEEE Transactions on Signal Processing,
 [hal-05645741](https://hal.science/hal-05645741). Scripts in
 [`experiments/paper_tsp/`](https://github.com/SDerrode/awesomepkf/tree/main/experiments/paper_tsp);
 all figures are written to `papier_NonLinearPKF/figures/`.
+
+Since version 2.20.1 these scripts no longer print the UPKF values of the preprint, for two reasons. The UPKF
+and the UKF run with `alpha = 1` (every sigma-point weight is then zero or positive) instead of 0.25, and the
+Section 5 filters start from the training mean instead of the first test pair. On the S&P 500 data, the MSE of
+the UPKF is 1.2299 instead of 1.4034. The tag `v2.18.1` gives the tables of the preprint.
 
 ### Section 4 — simulation results
 
@@ -44,6 +49,7 @@ python experiments/paper_tsp/run_paper_section4_sensitivity.py
 |---|---|
 | `run_paper_section5.py` | `nn_gx_gy_sv.png`, `epkf_sv.png`, `upkf_sv.png`, `ppf_sv.png`: a neural network learns \((g_x, g_y)\), then EPKF / UPKF / PPF filter the test period |
 | `run_paper_section5_enso.py` | archived ENSO experiment (Niño 3.4 / SOI), kept for reference |
+| `check_alpha_training.py` | console output: UPKF with `alpha` = 0.25, 0.5 and 1 on the training records only (run the two scripts above first) |
 
 ```bash
 pip install "awesomepkf[nn]" yfinance      # torch for the network, yfinance for the data

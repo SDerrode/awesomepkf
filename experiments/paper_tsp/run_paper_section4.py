@@ -40,6 +40,7 @@ SKEY        = 42     # shared RNG seed → same simulated trajectory for all fil
 N_PARTICLES = 500    # PPF particle count (Section 4)
 TIMING_REPEATS = 5   # each filter is timed this many times; the minimum is kept
 SIGMA_SET   = "wan2000"
+ALPHA       = 1.0   # sigma-point weights all >= 0 (the library default is 0.25)
 WINDOW      = {"xmin": 0, "xmax": N}
 DPI         = 150
 
@@ -61,10 +62,10 @@ from awesomepkf.utils.metrics import compute_errors
 def _build_param(model_name: str):
     """Instantiate model + ParamNonLinear (or ParamLinear for augmented)."""
     if model_name in ModelFactoryNonLinear.list_models():
-        model = ModelFactoryNonLinear.create(model_name)
+        model = ModelFactoryNonLinear.create(model_name, alpha=ALPHA)
         param = ParamNonLinear.from_model(model)
     elif model_name in ModelFactoryLinear.list_models():
-        model = ModelFactoryLinear.create(model_name)
+        model = ModelFactoryLinear.create(model_name, alpha=ALPHA)
         param = ParamLinear.from_model(model)
     else:
         raise ValueError(f"Unknown model: {model_name!r}")

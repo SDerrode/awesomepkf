@@ -37,12 +37,14 @@ from awesomepkf.utils.metrics import compute_errors
 N         = 1000
 N_SEEDS   = 30
 SIGMA_SET = "wan2000"
+ALPHA     = 1.0   # sigma-point weights all >= 0 (the library default is 0.25)
 SIGMA_Y_VALUES = np.array([0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0])
 
 
 def _build_params(q_y):
     mod_pw  = Model_x1_y1_multiplicative(q_y=q_y)
     mod_aug = Model_x1_y1_multiplicative_augmented(q_y=q_y)
+    mod_pw.alpha = mod_aug.alpha = ALPHA
     param_pw  = ParamNonLinear.from_model(mod_pw)
     param_aug = ParamNonLinear.from_model(mod_aug)
     return mod_pw, param_pw, mod_aug, param_aug

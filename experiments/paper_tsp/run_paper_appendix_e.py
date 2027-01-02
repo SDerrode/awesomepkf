@@ -36,6 +36,7 @@ SKEY        = 42     # seed of the tables and figures
 N_SEEDS     = 30     # multi-seed sweep: seeds 0 .. N_SEEDS-1
 N_PARTICLES = 500    # PPF particle count
 SIGMA_SET   = "wan2000"
+ALPHA       = 1.0   # sigma-point weights all >= 0 (the library default is 0.25)
 DPI         = 150
 
 MODELS = [
@@ -52,7 +53,7 @@ from awesomepkf.utils.metrics import compute_errors
 
 
 def _build_param(model_name: str) -> ParamNonLinear:
-    model = ModelFactoryNonLinear.create(model_name)
+    model = ModelFactoryNonLinear.create(model_name, alpha=ALPHA)
     return ParamNonLinear.from_model(model)
 
 

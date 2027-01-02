@@ -21,6 +21,11 @@ Quatre p-valeurs :
   * p_boot : idem, bootstrap paramétrique sous le VAR(1) contraint ;
   * p_surr : idem, surrogates à PHASE RANDOMISÉE (spectre du pilote préservé, couplage
              détruit) ; test prudent : 2,5 à 4 % de fausses alarmes si le VAR(1) est juste.
+Au même ordre que p_lags, granger_checks ajoute deux contrôles : un bootstrap des résidus sous
+le VAR contraint et un test de Wald robuste à l'hétéroscédasticité. Si la variance du bruit
+dépend du passé (rendements), seul Wald reste proche de son niveau de 5 % : sur 600 séries simulées,
+7 % de fausses alarmes contre 15 % pour p_lags (ordre 2, N = 400), et environ 9 % contre 45 % à l'ordre 7
+avec N = 4024, le cas du S&P 500. Sur cette série, c'est donc Wald qu'il faut lire.
 
 Systèmes :
   * Chémostat algue-rotifère (Lotka-Volterra, prédateur-proie) -> rétroaction attendue
@@ -187,6 +192,44 @@ def granger_lrt(Z, p):
     return float(len(x) * np.log(rss(own) / rss(np.column_stack([own, other]))))
 
 
+def granger_checks(Z, p, B, seed):
+    """Deux contrôles de p_lags, sur le même H0 et le même ordre p, VAR(p) avec constante.
+
+    p_boot : bootstrap des résidus sous le VAR(p) contraint (couples de résidus retirés ensemble).
+    W      : statistique de Wald avec la covariance de White, robuste à l'hétéroscédasticité.
+    Retourne (p_boot, W, p_W)."""
+    def design(Z):
+        lags = [Z[p - k:len(Z) - k] for k in range(1, p + 1)]
+        return np.column_stack([np.ones(len(Z) - p), *(v[:, 0] for v in lags), *(v[:, 1] for v in lags)])
+
+    def fit(G, v):
+        b = np.linalg.lstsq(G, v, rcond=None)[0]
+        return b, v - G @ b
+
+    def lr(G, x):
+        e0, e1 = fit(G[:, :p + 1], x)[1], fit(G, x)[1]
+        return len(x) * np.log((e0 @ e0) / (e1 @ e1))
+
+    G, x, y = design(Z), Z[p:, 0], Z[p:, 1]
+    b1, e1 = fit(G, x)
+    Gi = np.linalg.inv(G.T @ G)
+    V = Gi @ ((G * e1[:, None] ** 2).T @ G) @ Gi
+    W = float(b1[p + 1:] @ np.linalg.solve(V[p + 1:, p + 1:], b1[p + 1:]))
+    # modèle contraint : X sans les retards de Y, puis Y sachant X et tous les retards (libre)
+    b0, e0 = fit(G[:, :p + 1], x)
+    by, ey = fit(np.column_stack([G, x]), y)
+    rng = np.random.default_rng(seed)
+    S = np.empty((len(Z), 2, B))                       # les B séries avancent ensemble
+    S[:p] = Z[:p, :, None]
+    idx = rng.integers(0, len(x), size=(len(Z), B))
+    for t in range(p, len(Z)):
+        xl, yl = S[t - p:t, 0][::-1], S[t - p:t, 1][::-1]
+        S[t, 0] = b0[0] + b0[1:] @ xl + e0[idx[t]]
+        S[t, 1] = by[0] + by[1:p + 1] @ xl + by[p + 1:-1] @ yl + by[-1] * S[t, 0] + ey[idx[t]]
+    nulls = np.array([lr(design(S[:, :, b]), S[p:, 0, b]) for b in range(B)])
+    return (1 + int(np.sum(nulls >= lr(G, x)))) / (1 + B), W, float(chi2.sf(W, p))
+
+
 def detect(Z, B, seed):
     """Tests de H0: Y ne pilote pas X (Axy=0) au retard 1. Surrogates : on randomise la
     PHASE du pilote Y (col.1) — spectre/autocov préservés, couplage croisé détruit —, X
@@ -326,18 +369,25 @@ def main(B=500, seed=1):
         ("control: shifted rotif.$\\to$algae",
          np.column_stack([algae, np.roll(rot, len(rot) // 2)])),
     ]
-    rows, chemo_stat, chemo_nulls = [], None, None
+    rows, checks, chemo_stat, chemo_nulls = [], [], None, None
     print(f"{'test':32s} {'N':>5s} {'Lambda':>9s} {'p_chi2':>8s} {'p_boot':>8s} {'p_surr':>8s} {'surr_q95':>9s}"
           f" {'order':>5s} {'p_lags':>8s}  verdict")
     for i, (lab, Z) in enumerate(tests):
         stat, ps, pc, nulls, pb, q95 = detect(Z, B=B, seed=seed + i)
         order = var_order_bic(Z) + 1
-        p_lags = float(chi2.sf(granger_lrt(Z, order), order))
+        lr_lags = granger_lrt(Z, order)
+        p_lags = float(chi2.sf(lr_lags, order))
+        checks.append((lab, order, lr_lags, p_lags, *granger_checks(Z, order, B, seed + 999)))
         rows.append((lab, len(Z), stat, pb, ps, q95))
         v = "REJECT" if p_lags < 0.05 else "keep"
         print(f"{lab:32s} {len(Z):5d} {stat:9.2f} {pc:8.3f} {pb:8.3f} {ps:8.3f} {q95:9.2f} {order:5d} {p_lags:8.3f}  {v}")
         if lab.startswith("chemostat: rotif"):
             chemo_stat, chemo_nulls = stat, nulls
+
+    print(f"\n{'checks of p_lags at the same order':35s} {'order':>5s} {'LR':>8s} {'p_lags':>8s} {'p_boot':>8s}"
+          f" {'Wald':>8s} {'p_Wald':>8s}")
+    for lab, order, lr_lags, p_lags, pb, w, pw in checks:
+        print(f"{lab:35s} {order:5d} {lr_lags:8.2f} {p_lags:8.1e} {pb:8.3f} {w:8.2f} {pw:8.1e}")
 
     # negative control: distribution of Lambda over circular shifts of the driver
     shifts = np.unique(np.linspace(10, len(rot) - 10, 110).astype(int))

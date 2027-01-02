@@ -70,6 +70,7 @@ NN_SEED     = 42
 SKEY        = 42
 N_PARTICLES = 1000
 SIGMA_SET   = "wan2000"
+ALPHA       = 1.0   # sigma-point weights all >= 0 (the library default is 0.25)
 DPI         = 150
 
 # log(χ²_1) mean correction: E[log(Z²)] where Z~N(0,1) = −(γ+ln2)
@@ -377,6 +378,7 @@ def main():
     dim_x, dim_y = p.pop("dim_x"), p.pop("dim_y")
     p["mz0"] = train_data.mean(axis=0).reshape(2, 1)   # training mean: no test value is used
     p["Pz0"] = nn_model.mQ.copy() * 5        # slightly diffuse
+    p["alpha"] = ALPHA
 
     param = ParamNonLinear(0, dim_x, dim_y, **p)
 
