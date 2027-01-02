@@ -25,6 +25,7 @@ scripts); it may add variant-specific fields (e.g. ``Gk_smooth`` for RTS).
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Iterator
 from typing import ClassVar
@@ -34,10 +35,16 @@ from scipy.linalg import LinAlgError
 
 from awesomepkf.classes.linear_pkf import Linear_PKF
 from awesomepkf.classes.param_linear import ParamLinear
-from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
-from awesomepkf.utils.numerics import EPS, cho_factor, cho_solve, correlation_form, solve_psd
+from awesomepkf.utils.numerics import (
+    EPS,
+    cho_factor,
+    cho_solve,
+    correlation_form,
+    own_copies,
+    solve_psd,
+)
 
 # NOTE: ParamError, InvertibilityError, NumericalError and StepValidationError
 # may propagate from the inherited forward pass (cf. Linear_PKF.process_filter);
@@ -78,9 +85,8 @@ class _LinearPKSBase(Linear_PKF):
 
     Parameters
     ----------
-    param : ParamLinear | ParamNonLinear
-        Forwarded to :class:`Linear_PKF` (only the constant ``A`` matrix is
-        used; non-linear param objects are accepted).
+    param : ParamLinear
+        Forwarded to :class:`Linear_PKF`.
     sKey : int, optional
         Random seed for reproducibility (default ``None``).
     verbose : int, optional
@@ -93,7 +99,7 @@ class _LinearPKSBase(Linear_PKF):
 
     def __init__(
         self,
-        param: ParamLinear | ParamNonLinear,
+        param: ParamLinear,
         sKey: int | None = None,
         verbose: int = 0,
         joseph: bool = False,
@@ -180,7 +186,9 @@ class _LinearPKSBase(Linear_PKF):
             shifted_gen = data_generator
 
         # 1) Forward pass — drains the filter into self.history
-        for _ in self.process_filter(N=N, data_generator=shifted_gen):
+        # (shifted data: their control is zero).
+        zero_u = None if u_norm is None else np.zeros_like(u_norm)
+        for _ in self.process_filter(N=N, data_generator=shifted_gen, u=zero_u):
             pass
 
         N_records: int = len(self.history)
@@ -272,9 +280,7 @@ class _LinearPKSBase(Linear_PKF):
         Raises ``ParamError`` if ``u`` has fewer than ``R - 1`` values.
         """
         if data_generator is not None:
-            records = list(data_generator)
-            if N is not None:
-                records = records[: N + 1]
+            records = list(itertools.islice(data_generator, None if N is None else N + 1))
         else:
             # No external data: simulate the control-driven data natively first.
             records = self.simulate_N_data(N, u=u_norm)
@@ -325,6 +331,11 @@ class _LinearPKSBase(Linear_PKF):
                 Xkp1_smooth=rec["Xkp1_smooth"] + mu_x,
                 ykp1=rec["ykp1"] + mu_y,
             )
+            # Joint means of a gap step
+            if rec.get("Zkp1_joint") is not None:
+                self.history.update_record(n, Zkp1_joint=rec["Zkp1_joint"] + mu[n])
+            if rec.get("Ykp1_smooth") is not None:
+                self.history.update_record(n, Ykp1_smooth=rec["Ykp1_smooth"] + mu_y)
 
     # ------------------------------------------------------------------
     # Internals
@@ -338,11 +349,13 @@ class _LinearPKSBase(Linear_PKF):
         for entry in self.history:
             yield (
                 entry["k"],
-                entry["xkp1"],
-                entry["ykp1"],
-                entry["Xkp1_predict"],
-                entry["Xkp1_update"],
-                entry["Xkp1_smooth"],
+                *own_copies(
+                    entry["xkp1"],
+                    entry["ykp1"],
+                    entry["Xkp1_predict"],
+                    entry["Xkp1_update"],
+                    entry["Xkp1_smooth"],
+                ),
             )
 
     def _smoothing_pass(self, N_records: int) -> None:
@@ -401,6 +414,14 @@ def _joint_predicted_mean(s: _LinearPKSBase, rec: dict) -> np.ndarray:
     return np.vstack((rec["Xkp1_predict"], rec["ykp1"] - rec["ikp1"]))
 
 
+def _missing_y_law(s: _LinearPKSBase, rec: dict, zs: np.ndarray, Ps: np.ndarray) -> dict:
+    """Smoothed mean and covariance of the missing ``y`` of a gap step (nothing elsewhere)."""
+    if rec.get("PZZkp1_joint") is None:
+        return {}
+    dx = s.dim_x
+    return {"Ykp1_smooth": zs[dx:].copy(), "PYYkp1_smooth": Ps[dx:, dx:].copy()}
+
+
 def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
     """
     Rauch--Tung--Striebel pairwise backward pass, in place on ``s.history``.
@@ -429,7 +450,9 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
 
     Writes ``Xkp1_smooth``, ``PXXkp1_smooth`` and ``Gk_smooth`` (the ``X``
     rows of the joint gain, shape ``dim_x x dim_xy``, unchanged from the
-    historical convention) to each record.
+    historical convention) to each record, with ``Mk_smooth``, the lag-one
+    covariance ``Cov(X_{n+1}, X_n | y)`` (zero at ``n = N``). A gap step also gets
+    the law of the missing observation: ``Ykp1_smooth``, ``PYYkp1_smooth``.
 
     Parameters
     ----------
@@ -454,6 +477,8 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
         Xkp1_smooth=last["Xkp1_update"].copy(),
         PXXkp1_smooth=last["PXXkp1_update"].copy(),
         Gk_smooth=np.zeros((s.dim_x, s.dim_xy)),
+        Mk_smooth=np.zeros((s.dim_x, s.dim_x)),
+        **_missing_y_law(s, last, zs_npo, Ps_npo),
     )
 
     d: int = s.dim_xy
@@ -514,6 +539,8 @@ def _rts_backward_pass(s: _LinearPKSBase, N_records: int) -> None:
             Xkp1_smooth=zs_n[: s.dim_x].copy(),
             PXXkp1_smooth=Ps_x,
             Gk_smooth=Gn[: s.dim_x, :].copy(),
+            Mk_smooth=Ps_npo[: s.dim_x] @ Gn[: s.dim_x].T,
+            **_missing_y_law(s, cur, zs_n, Ps_n),
         )
 
         if logger.isEnabledFor(logging.DEBUG):
@@ -1380,7 +1407,7 @@ class Linear_PKS_MF(_LinearPKSBase):
 
     def __init__(
         self,
-        param: ParamLinear | ParamNonLinear,
+        param: ParamLinear,
         sKey: int | None = None,
         verbose: int = 0,
         joseph: bool = False,
@@ -1451,7 +1478,7 @@ class Linear_PKS(_LinearPKSBase):
 
     def __init__(
         self,
-        param: ParamLinear | ParamNonLinear,
+        param: ParamLinear,
         sKey: int | None = None,
         verbose: int = 0,
         joseph: bool = False,

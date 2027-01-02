@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Results change only for the cases listed under "Fixed". On the shipped models, every output of every filter and smoother
+is the same to the last bit.
+
+### Added
+- `Linear_PKF.process_filter` and `process_N_data` take the control `u`, as the linear smoothers do.
+- The RTS smoother stores `Mk_smooth`, the lag-one covariance `Cov(X_{n+1}, X_n | y)` that only the variational smoother
+  gave, and the smoothed law of a missing observation: `Ykp1_smooth` and `PYYkp1_smooth`, on the gap steps only.
+
+### Fixed
+Results change for the cases below.
+- `Linear_PKF` on a model with a control matrix `G` ignored the control without a word. It now applies `u`, and warns
+  when `G` is set and `u` is not given.
+  The other filters still ignore it on a linear model, and now say so.
+- `N` counts the steps, whatever their index. It was compared with the index given by the data: on records numbered from
+  100, `N = 50` processed one step.
+- The arrays given by a filter or a smoother are copies. Editing one changed the history and, for the EPKF, the UPKF and
+  the UKF, the next estimates.
+- With a control, the joint mean `Zkp1_joint` recorded by the linear smoothers on a gap step now includes the effect of
+  the control, like the other means.
+- With a control, the linear smoothers read `N + 1` records from the data. They read all of them first, so an endless
+  generator never returned.
+- `NNModel` picks the columns of its training file by name (`X...`, `Y...`). It took them by position: a file with `Y0`
+  before `X0` trained a model with x and y exchanged. A file without these names is now refused.
+- NEES and NIS count a step with a negative quadratic form (a covariance with a negative eigenvalue) as infinite. It
+  lowered the mean.
+- The particle filters and smoother check `n_particles`, `resample_threshold` and `resample_method` when they are built.
+- `NonLinear_UKS` warns about correlated noises only when they are correlated.
+- `Linear_PKF` and the linear smoothers refuse a nonlinear model with a clear `TypeError`; the documentation said that
+  they accept it.
+- `experiments/conditioning_exact.py` runs again: its copy of an internal check did not take an argument added in 2.20.0.
+
 ## [2.20.1] - 2027-01-02
 
 Only scripts in `experiments/` change; the library gives the same results.

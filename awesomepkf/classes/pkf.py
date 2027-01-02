@@ -5,6 +5,7 @@ import logging
 import math
 from collections.abc import Generator
 from dataclasses import dataclass
+from typing import Any
 
 # Third-party
 import numpy as np
@@ -146,6 +147,8 @@ class PKF:
     strict_covariance: bool = False
     # True if the covariances come from sigma points: they then carry the rounding of the means
     _points_rounding: bool = False
+    # True if the filter takes the control u of a linear model with a matrix G
+    _APPLIES_CONTROL: bool = False
 
     def __init__(
         self,
@@ -184,6 +187,12 @@ class PKF:
             raise ParamError(f"sKey must be None or an integer >= 0, got {sKey!r}.")
         if verbose not in [0, 1, 2]:
             raise ParamError("verbose must be 0, 1 or 2")
+
+        if getattr(param, "G", None) is not None and not self._APPLIES_CONTROL:
+            logger.warning(
+                "%s ignores the control matrix G of the model: use Linear_PKF or Linear_PKS.",
+                type(self).__name__,
+            )
 
         self.param = param
         self.verbose = verbose
@@ -285,6 +294,7 @@ class PKF:
         self,
         N: int | None,
         data_generator: Generator | None = None,
+        **kwargs: Any,
     ) -> list[tuple[int, np.ndarray | None, np.ndarray, np.ndarray, np.ndarray]]:
         """
         Run the filter for ``N`` steps and return all outputs as a list.
@@ -296,6 +306,8 @@ class PKF:
             is exhausted.
         data_generator : Generator, optional
             External data generator. If ``None``, the internal generator is used.
+        **kwargs
+            Passed to ``process_filter`` (the control ``u`` of :class:`Linear_PKF`).
 
         Returns
         -------
@@ -310,7 +322,7 @@ class PKF:
             If the filter raises an unhandled runtime error.
         """
         try:
-            result = self.process_filter(N=N, data_generator=data_generator)
+            result = self.process_filter(N=N, data_generator=data_generator, **kwargs)
 
         except RuntimeError as e:
             raise FilterError("Unexpected runtime error in process_filter.") from e

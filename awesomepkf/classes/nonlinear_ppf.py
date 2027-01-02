@@ -6,6 +6,7 @@ Pairwise Particle Filter implementation
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Generator
 
@@ -18,7 +19,7 @@ from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import (
     StepValidationError,
 )
-from awesomepkf.utils.numerics import EPS, additive_gap, correlation_form
+from awesomepkf.utils.numerics import EPS, additive_gap, correlation_form, own_copies
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +255,7 @@ class NonLinear_PPF(_BaseParticleFilter):
                 weights=weights.copy(),
             )
 
-        yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+        yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
         # Buffers and constants reused at every step
         z_all = np.empty((self.n_particles, self.dim_xy, 1))
@@ -263,7 +264,7 @@ class NonLinear_PPF(_BaseParticleFilter):
         debug = logger.isEnabledFor(logging.DEBUG)
 
         # --- Subsequent steps ---------------------------------------------------------
-        while N is None or step.k < N:
+        for _ in itertools.count() if N is None else range(N):
 
             particles_previous = particles_current
 
@@ -438,4 +439,4 @@ class NonLinear_PPF(_BaseParticleFilter):
             if self.verbose > 1:
                 rich_show_fields(step, title=f"Step {new_k} Update")
 
-            yield new_k, new_xkp1, new_ykp1, step.Xkp1_predict, step.Xkp1_update
+            yield new_k, *own_copies(new_xkp1, new_ykp1, step.Xkp1_predict, step.Xkp1_update)

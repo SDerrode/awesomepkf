@@ -7,12 +7,12 @@ Linear Pairwise Kalman filter (PKF) implementation
 from __future__ import annotations
 
 import itertools
+import logging
 from collections.abc import Generator
 
 import numpy as np
 
 from awesomepkf.classes.param_linear import ParamLinear
-from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.classes.pkf import PKF
 from awesomepkf.utils.exceptions import (
     FilterError,
@@ -20,8 +20,11 @@ from awesomepkf.utils.exceptions import (
     NumericalError,
     ParamError,
 )
+from awesomepkf.utils.numerics import own_copies
 
 __all__ = ["Linear_PKF"]
+
+logger = logging.getLogger(__name__)
 
 
 class Linear_PKF(PKF):
@@ -38,14 +41,16 @@ class Linear_PKF(PKF):
 
     Attributes
     ----------
-    param : ParamLinear | ParamNonLinear
+    param : ParamLinear
         Object holding the model parameters (transition matrices,
         noise covariances, etc.).
     """
 
+    _APPLIES_CONTROL = True
+
     def __init__(
         self,
-        param: ParamLinear | ParamNonLinear,
+        param: ParamLinear,
         sKey: int | None = None,
         verbose: int = 0,
     ) -> None:
@@ -54,7 +59,7 @@ class Linear_PKF(PKF):
 
         Parameters
         ----------
-        param : ParamLinear | ParamNonLinear
+        param : ParamLinear
             Object holding the model parameters (transition matrices ``A``,
             ``B``, noise covariance ``Q``, etc.).
         sKey : int, optional
@@ -63,6 +68,8 @@ class Linear_PKF(PKF):
             Verbosity level passed to the parent class (default ``0``).
         """
         super().__init__(param, sKey, verbose)
+        if not isinstance(param, ParamLinear):
+            raise TypeError(f"{type(self).__name__} needs a ParamLinear: this model has no matrix A.")
 
         self._A: np.ndarray = self.param.A
         self._AT: np.ndarray = self.param.A.T
@@ -72,6 +79,7 @@ class Linear_PKF(PKF):
         self,
         N: int | None = None,
         data_generator: Generator[tuple[int, np.ndarray, np.ndarray], None, None] | None = None,
+        u: np.ndarray | None = None,
     ) -> Generator[
         tuple[int, np.ndarray | None, np.ndarray, np.ndarray, np.ndarray],
         None,
@@ -109,6 +117,11 @@ class Linear_PKF(PKF):
                                must not be missing.
 
             If ``None``, the internal generator is used.
+        u : np.ndarray, optional
+            Deterministic control, shape ``(R, dim_u)`` or ``(R, dim_u, 1)``:
+            ``Z_{n+1} = A Z_n + G u[n] + B W_n``, with ``n`` counted from the first
+            observation. Ignored when ``param.G`` is ``None``. When ``param.G`` is set
+            and ``u`` is not given, the control is taken as zero, with a warning.
 
         Yields
         ------
@@ -128,7 +141,8 @@ class Linear_PKF(PKF):
         ------
         ParamError
             If ``N`` is not a strictly positive integer or ``None``
-            (raised by :meth:`_validate_N` in the parent).
+            (raised by :meth:`_validate_N` in the parent), or if ``u`` is shorter
+            than the data.
         InvertibilityError
             If the innovation covariance matrix ``Skp1`` is not
             invertible during the update step.
@@ -144,8 +158,15 @@ class Linear_PKF(PKF):
         # print(f"self.param.pairwiseModel:={self.param.pairwiseModel:}")
         # print(f"self.param.augmented:={self.param.augmented:}")
 
+        u_norm = self._normalise_control(u)
+        if u is None and self.param.G is not None:
+            logger.warning(
+                "%s: the model has a control matrix G but no control u was given: "
+                "u is taken as zero.",
+                type(self).__name__,
+            )
         generator = (
-            data_generator if data_generator is not None else self._data_generation()
+            data_generator if data_generator is not None else self._data_generation(u=u_norm)
         )
 
         # --- First estimate -----------------------------------------------------------
@@ -190,16 +211,18 @@ class Linear_PKF(PKF):
         z_joint[self.dim_x :] = step.ykp1
         P_joint[: self.dim_x, : self.dim_x] = step.PXXkp1_update
 
-        yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+        yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
         # --- Subsequent steps ---------------------------------------------------------
-        while N is None or step.k < N:
+        for n in itertools.count() if N is None else range(N):
 
             # Prediction step on the joint posterior
             # Mean and covariance use the SAME snapshot of A (taken at
             # construction), so they cannot disagree if param.A is changed
             # after the filter has been created.
             Zkp1_predict: np.ndarray = self._A @ z_joint
+            if u_norm is not None and n < len(u_norm):
+                Zkp1_predict = Zkp1_predict + self.param.G @ u_norm[n]
             Pkp1_predict: np.ndarray = self._A @ P_joint @ self._AT + self._BmQBT
 
             # Validate predicted covariance — raises CovarianceError if invalid
@@ -210,6 +233,8 @@ class Linear_PKF(PKF):
                 new_k, new_xkp1, new_ykp1 = next(generator)
             except StopIteration:
                 return  # Data generator exhausted — normal stop, not an error
+            if u_norm is not None and n >= len(u_norm):
+                raise ParamError(f"u has {len(u_norm)} values but the data have more transitions.")
 
             y_arr, missing = self._classify_observation(new_k, new_ykp1)
 
@@ -248,7 +273,7 @@ class Linear_PKF(PKF):
                 P_joint[:] = 0.0
                 P_joint[: self.dim_x, : self.dim_x] = step.PXXkp1_update
 
-            yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+            yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
     def _classify_observation(
         self, k: int, y: np.ndarray | None

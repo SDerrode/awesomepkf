@@ -24,6 +24,7 @@ Differences compared to the UPKF:
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Generator
 
@@ -38,7 +39,7 @@ from awesomepkf.utils.exceptions import (
     NumericalError,
     ParamError,
 )
-from awesomepkf.utils.numerics import additive_gap, correlation_form, psd_tol, solve_psd
+from awesomepkf.utils.numerics import additive_gap, correlation_form, own_copies, psd_tol, solve_psd
 
 __all__ = ["NonLinear_UKF"]
 
@@ -347,7 +348,7 @@ class NonLinear_UKF(PKF):
         if step.xkp1 is None:
             self.ground_truth = False
 
-        yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+        yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
         # Pre-allocation of the augmented covariance block reused at each step
         Pkp1_predict = self.zeros_dim_xy_xy.copy()
@@ -357,7 +358,7 @@ class NonLinear_UKF(PKF):
         zeros_y: np.ndarray | None = None
 
         # --- Main loop ----------------------------------------------------
-        while N is None or step.k < N:
+        for _ in itertools.count() if N is None else range(N):
 
             if self._aug_set is not None:
                 # Non-additive noise: augmented UKF (see _augmented_moments)
@@ -506,4 +507,4 @@ class NonLinear_UKF(PKF):
                     f"Step {new_k}: unexpected error during update step."
                 ) from e
 
-            yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+            yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)

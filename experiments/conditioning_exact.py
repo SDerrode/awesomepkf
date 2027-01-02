@@ -69,7 +69,7 @@ Metrics (per smoother, per seed):
   mean_err  = max_n ||xhat_n - xref_n||_2 / max_n ||xref_n||_2
   cov_err   = max_n ||P_n - Pref_n||_2 / ||Pref_n||_2          (raw and returned)
   lag1_err  = max_n ||C_n - Cref_n||_2 / sqrt(||Pref_n|| ||Pref_{n+1}||), C_n = Cov(x_{n+1}, x_n | y)
-              (RTS from Gk_smooth, VAR from Mk_smooth; the others do not return it)
+              (RTS and VAR: Mk_smooth; the others do not return it)
   *_mid     = the same maxima restricted to the interior window n in [100, 300]
   indefinite: min eigenvalue of the raw smoothed covariance < 0 (first n, number of n)
 All differences are formed against the double-double split (hi, lo) of the 60-digit
@@ -246,15 +246,15 @@ def _mat_stats(M):
     return out
 
 
-def _recording_check(self, mat, k, name=""):
+def _recording_check(self, mat, k, name="", ref=None):
     cap = getattr(self, "_capture", None)
     if cap is None:
-        return _ORIG_CHECK(self, mat, k, name)
+        return _ORIG_CHECK(self, mat, k, name, ref)
     before = np.array(mat, dtype=float, copy=True)
     if name == "PXXkp1_smooth":
         cap["raw"][int(k)] = before
     try:
-        _ORIG_CHECK(self, mat, k, name)
+        _ORIG_CHECK(self, mat, k, name, ref)
     except Exception as e:  # NaN/Inf, or the library could not even regularise
         cap["events"].append({"name": name, "k": int(k), "kind": "raise",
                               "error": f"{type(e).__name__}: {str(e).splitlines()[0]}"})
@@ -3330,7 +3330,7 @@ DEFINITIONS = {
                    "library's in-place regularisation",
     "cov_err_returned": "same, on the covariance the library returns",
     "lag1_err": "max_n ||C_n - Cref_n||_2/sqrt(||Pref_n|| ||Pref_{n+1}||), "
-                "C_n = Cov(x_{n+1},x_n|y): RTS from Gk_smooth, VAR from Mk_smooth",
+                "C_n = Cov(x_{n+1},x_n|y): Mk_smooth, for RTS and VAR",
     "cond_exact": "2-norm condition numbers of the EXACT matrices each smoother "
                   "inverts (60-digit values rounded to float64), max/median/argmax "
                   "over n; seed-independent",

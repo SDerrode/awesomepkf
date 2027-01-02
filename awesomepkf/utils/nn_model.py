@@ -24,6 +24,7 @@ except ImportError:
 
 from awesomepkf.models.nonlinear.base_model_nonlinear import BaseModelNonLinear
 from awesomepkf.utils.exceptions import NumericalError
+from awesomepkf.utils.io import file_data_generator
 
 __all__ = ["NNModel"]
 
@@ -111,7 +112,7 @@ class NNModel(BaseModelNonLinear):
         np.random.seed(seed)  # noqa: NPY002 — reproducibility of global RNG is intentional
 
         # ── Load data & build training pairs ──────────────────────────
-        data = self._load_csv(csv_path)  # (T, dim_xy)
+        data = self._load_csv(csv_path, dim_x, dim_y)  # (T, dim_xy)
         Z_in = data[:-1]                 # z_k      (T-1, dim_xy)
         Z_out = data[1:]                 # z_{k+1}  (T-1, dim_xy)
 
@@ -153,9 +154,10 @@ class NNModel(BaseModelNonLinear):
     # Data loading
     # ------------------------------------------------------------------
     @staticmethod
-    def _load_csv(csv_path):
+    def _load_csv(csv_path, dim_x=1, dim_y=1):
         """
-        Loads a CSV (header row expected) and returns an (T, dim) ndarray.
+        Loads a CSV and returns a (T, dim_x + dim_y) ndarray, X columns first. Columns are
+        picked by name (``X...``, ``Y...``), whatever their order; other columns are ignored.
 
         Resolution order for the path:
           1. Exact path as given
@@ -173,10 +175,10 @@ class NNModel(BaseModelNonLinear):
             raise FileNotFoundError(
                 f"NNModel: file not found. Paths tested:\n  {tried}"
             )
-        data = np.loadtxt(path, delimiter=",", skiprows=1)
-        if data.ndim == 1:
-            data = data.reshape(-1, 1)
-        return data
+        rows = list(file_data_generator(str(path), dim_x, dim_y))
+        if any(x is None for _, x, _ in rows):
+            raise ValueError(f"NNModel: no X column in {path}.")
+        return np.array([np.vstack((x, y)).ravel() for _, x, y in rows])
 
     # ------------------------------------------------------------------
     # Training

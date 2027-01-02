@@ -89,6 +89,9 @@ def _compute_quadratic_form(
 
         vals[k] = float((ek.T @ Pk_inv @ ek).squeeze())
 
+    # A negative form means a covariance with a negative eigenvalue: averaged as it is,
+    # it would lower the score of a broken filter.
+    vals[vals < 0.0] = np.inf
     return vals
 
 

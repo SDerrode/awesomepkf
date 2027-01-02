@@ -28,7 +28,7 @@ from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError
-from awesomepkf.utils.numerics import solve_psd
+from awesomepkf.utils.numerics import own_copies, solve_psd
 
 # NOTE: ParamError, InvertibilityError, NumericalError and StepValidationError
 # may propagate from the inherited forward pass (cf. NonLinear_UKF.process_filter);
@@ -120,7 +120,7 @@ class NonLinear_UKS(NonLinear_UKF):
         # given X_{n+1}, Y_{n+1} still depends on X_n through w = X_{n+1} - f(X_n).
         # The forward UKF is corrected for M, but the backward pass below is then
         # only an approximation of the smoother.
-        if self._M is not None:
+        if self._M is not None and np.any(self._M != 0.0):
             logger.warning(
                 "NonLinear_UKS: process and observation noises are correlated "
                 "(non-zero off-diagonal block of mQ). The classical RTS backward "
@@ -339,11 +339,13 @@ class NonLinear_UKS(NonLinear_UKF):
         for entry in self.history:
             yield (
                 entry["k"],
-                entry["xkp1"],
-                entry["ykp1"],
-                entry["Xkp1_predict"],
-                entry["Xkp1_update"],
-                entry["Xkp1_smooth"],
+                *own_copies(
+                    entry["xkp1"],
+                    entry["ykp1"],
+                    entry["Xkp1_predict"],
+                    entry["Xkp1_update"],
+                    entry["Xkp1_smooth"],
+                ),
             )
 
     def process_N_data_smoother(

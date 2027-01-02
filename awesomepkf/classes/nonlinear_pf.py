@@ -19,6 +19,7 @@ Unlike NonLinear_PPF (pairwise), this filter does NOT require M != 0.
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Generator
 
@@ -35,7 +36,7 @@ from awesomepkf.utils.exceptions import (
     ParamError,
     StepValidationError,
 )
-from awesomepkf.utils.numerics import additive_gap, chol_psd, solve_psd
+from awesomepkf.utils.numerics import additive_gap, chol_psd, own_copies, solve_psd
 
 logger = logging.getLogger(__name__)
 
@@ -277,13 +278,13 @@ class NonLinear_PF(_BaseParticleFilter):
         particles_current: np.ndarray = self._sample_first_cloud(step)  # (N, dim_x, 1)
         weights: np.ndarray = np.full(self.n_particles, 1.0 / self.n_particles)
 
-        yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+        yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
         zeros_obs_noise = np.zeros((self.n_particles, self.dim_y, 1))
         debug = logger.isEnabledFor(logging.DEBUG)
 
         # --- Main loop ---
-        while N is None or step.k < N:
+        for _ in itertools.count() if N is None else range(N):
 
             # --- Fetch next observation ---
             try:
@@ -412,4 +413,4 @@ class NonLinear_PF(_BaseParticleFilter):
             if self.verbose > 1:
                 rich_show_fields(step, title=f"Step {new_k} Update")
 
-            yield new_k, new_xkp1, new_ykp1, step.Xkp1_predict, step.Xkp1_update
+            yield new_k, *own_copies(new_xkp1, new_ykp1, step.Xkp1_predict, step.Xkp1_update)

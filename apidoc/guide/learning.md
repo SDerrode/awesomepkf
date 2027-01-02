@@ -35,7 +35,7 @@ load → fit → compare → convert workflow.
 
 With the transition \(A\) **known**, `estimate_noise_em` estimates only the joint process-noise
 covariance \(Q\) (with \(B = I\)). The E-step is the variational smoother
-(`Linear_PKS(method="VAR")`, the only one exposing the lag-one cross-covariance); the M-step is
+(`Linear_PKS(method="VAR")`), which gives the lag-one cross-covariance; the M-step is
 closed-form, and the observed-data log-likelihood is non-decreasing.
 
 ```python

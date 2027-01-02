@@ -6,6 +6,7 @@ Unscented Pairwise Kalman filter (UPKF) implementation
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Generator
 
 import numpy as np
@@ -18,6 +19,7 @@ from awesomepkf.utils.exceptions import (
     NumericalError,
     ParamError,
 )
+from awesomepkf.utils.numerics import own_copies
 
 __all__ = ["NonLinear_UPKF"]
 
@@ -126,7 +128,7 @@ class NonLinear_UPKF(PKF):
         if step.xkp1 is None:
             self.ground_truth = False
 
-        yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+        yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
         # --- Subsequent steps ---------------------------------------------------------
         za = np.zeros((2 * self.dim_x + self.dim_y, 1))
@@ -134,7 +136,7 @@ class NonLinear_UPKF(PKF):
         Pa_base[self.dim_x :, self.dim_x :] = self.param.mQ
         Pkp1_predict = self.zeros_dim_xy_xy.copy()
 
-        while N is None or step.k < N:
+        for _ in itertools.count() if N is None else range(N):
 
             # Sigma points and their propagation through g
             za[: self.dim_x] = step.Xkp1_update
@@ -198,4 +200,4 @@ class NonLinear_UPKF(PKF):
                     f"Step {new_k}: unexpected error during update step."
                 ) from e
 
-            yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+            yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)

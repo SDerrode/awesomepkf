@@ -42,6 +42,7 @@ class _BaseParticleFilter(PKF):
     """
 
     DEFAULT_PARTICLE_CLIP: float = 1e6
+    _RESAMPLE_METHODS: tuple[str, ...] = ("multinomial", "systematic", "stratified", "residual")
 
     # Number of consecutive total-degeneracy fall-backs (all log-weights -inf
     # OR underflow after exp) above which we escalate the log severity from
@@ -61,6 +62,14 @@ class _BaseParticleFilter(PKF):
         store_particles: bool = False,
     ) -> None:
         super().__init__(param, sKey, verbose)
+        if isinstance(n_particles, bool) or not isinstance(n_particles, (int, np.integer)) or n_particles < 1:
+            raise ParamError(f"n_particles must be an integer >= 1, got {n_particles!r}.")
+        if not resample_threshold >= 0.0:  # also refuses NaN
+            raise ParamError(f"resample_threshold must be >= 0, got {resample_threshold!r}.")
+        if resample_method not in self._RESAMPLE_METHODS:
+            raise ParamError(
+                f"resample_method must be one of {self._RESAMPLE_METHODS}, got {resample_method!r}."
+            )
         self.n_particles = n_particles
         self.resample_threshold = resample_threshold
         self.resample_method = resample_method

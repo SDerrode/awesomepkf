@@ -63,3 +63,13 @@ def test_same_seed_gives_the_same_network(model: NNModel, train_csv) -> None:
     again = _train(train_csv)
     z, zero = np.array([[0.3], [-0.2]]), np.zeros((2, 1))
     np.testing.assert_array_equal(model.g(z, zero, 1.0), again.g(z, zero, 1.0))
+
+
+def test_training_columns_are_picked_by_name(train_csv, model: NNModel) -> None:
+    """Y written before X trained a model with x and y exchanged."""
+    data = np.loadtxt(train_csv, delimiter=",", skiprows=1)
+    csv = train_csv.with_name("swapped.csv")
+    np.savetxt(csv, np.column_stack([np.arange(len(data)), data[:, ::-1]]), delimiter=",",
+               header="t,Y0,X0", comments="")
+    np.testing.assert_array_equal(NNModel._load_csv(csv), data)
+    np.testing.assert_array_equal(_train(csv).mQ, model.mQ)

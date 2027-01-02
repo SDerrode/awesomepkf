@@ -46,6 +46,7 @@ __all__ = [
     "chol_psd",
     "correlation_form",
     "drop_rounding",
+    "own_copies",
     "psd_tol",
     "solve_psd",
 ]
@@ -286,3 +287,11 @@ def additive_gap(fun, mean: np.ndarray, sd: np.ndarray, sd_noise: np.ndarray, sp
         rel = np.where(gap <= rounding, 0.0, gap / (e + rounding + 1e-300))
         worst = max(worst or 0.0, float(rel.max()))
     return worst
+
+
+def own_copies(*arrays: np.ndarray | None) -> tuple[np.ndarray | None, ...]:
+    """
+    Copies to hand to the caller of a filter or a smoother: editing an output in
+    place must change neither the history nor the next step. ``None`` stays ``None``.
+    """
+    return tuple(None if a is None else a.copy() for a in arrays)

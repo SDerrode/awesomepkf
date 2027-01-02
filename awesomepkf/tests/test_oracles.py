@@ -201,6 +201,40 @@ def test_control_input_enters_every_mean(gaps):
     h = _smooth(Linear_PKS(p, method="RTS"), sim, u=u)
     _check_filter(h, oracle, 1e-9)
     _check_smoother(h, oracle, 1e-9)
+    for n in gaps:  # a gap step also keeps the mean of the couple and the law of the missing y
+        np.testing.assert_allclose(h[n]["Zkp1_joint"][:2], h[n]["Xkp1_update"], atol=1e-12)
+        np.testing.assert_allclose(h[n]["Ykp1_smooth"], oracle.given(oracle.y(n), 6)[0], atol=1e-9)
+
+    # the filter alone, without the smoother
+    flt = Linear_PKF(p)
+    flt.process_N_data(None, iter(sim), u=u)
+    _check_filter(list(flt.history), oracle, 1e-9)
+    # ... on data that it simulates itself, with the same control
+    own = Linear_PKF(p, sKey=3).process_N_data(6, u=u)
+    for r, (_, x, y) in zip(own, Linear_PKF(p, sKey=3).simulate_N_data(6, u=u), strict=True):
+        np.testing.assert_array_equal(r[1], x)
+        np.testing.assert_array_equal(r[2], y)
+
+
+@pytest.mark.parametrize("joseph", [False, True])
+def test_rts_stores_the_lag_one_covariance_and_the_law_of_a_missing_observation(joseph):
+    """The identity ``P_{n+1|N} G_n^T`` on the X block alone is wrong before a gap."""
+    p = _random_pairwise(2, 2, seed=4)
+    gaps = (2, 3, 6)
+    sim = [(k, x, np.full_like(y, np.nan) if k in gaps else y)
+           for k, x, y in Linear_PKF(p, sKey=3).simulate_N_data(6)]
+    oracle = _dense(p, [y for _, _, y in sim])
+    h = _smooth(Linear_PKS(p, method="RTS", joseph=joseph), sim)
+    for n in range(6):
+        both = np.r_[4 * (n + 1):4 * (n + 1) + 2, 4 * n:4 * n + 2]
+        _, P = oracle.given(both, 6)
+        np.testing.assert_allclose(h[n]["Mk_smooth"], P[:2, 2:], atol=1e-9)
+    for n, r in enumerate(h):
+        assert ("Ykp1_smooth" in r) == (n in gaps)
+        if n in gaps:
+            m, P = oracle.given(np.arange(4 * n + 2, 4 * n + 4), 6)
+            np.testing.assert_allclose(r["Ykp1_smooth"], m, atol=1e-9)
+            np.testing.assert_allclose(r["PYYkp1_smooth"], P, atol=1e-9)
 
 
 def test_simulator_applies_the_control_of_the_same_step():

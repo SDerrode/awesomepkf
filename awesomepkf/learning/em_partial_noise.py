@@ -46,8 +46,8 @@ X-block occupies indices ``[0:dim_x]``. We take the noise-injection factor
 
 E-step
 ------
-Run the **variational** linear smoother (``method="VAR"``, the only variant that
-exposes the lag-one cross-covariance ``Mk_smooth``) to get, per step ``n``:
+Run the **variational** linear smoother (``method="VAR"``), which
+stores the lag-one cross-covariance ``Mk_smooth``, to get, per step ``n``:
 
 - ``x̂_n = E[X_n | y_{1:N}]``                (``Xkp1_smooth``)
 - ``P_n = Cov(X_n | y_{1:N})``              (``PXXkp1_smooth``)

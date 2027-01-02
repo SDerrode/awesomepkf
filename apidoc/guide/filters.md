@@ -71,7 +71,7 @@ al., 2023); the explicit classes `Linear_PKS_RTS`, `Linear_PKS_BF`, `Linear_PKS_
 | `"MF"` *(alias `"2F"`)* | Mayne–Fraser two-filter | fuses, in information form, the forward posterior with a backward information filter |
 | `"MF-info"` *(alias `"2F-info"`)* | Mayne–Fraser, backward likelihood filter | same fusion, backward information filter of the reduced model: no prior moments, no transition inverse, only \(R^{yy} \succ 0\) |
 | `"DWY"` | Desai–Weinert–Yusypchuk | backward pairwise filter on the time-reversed couple |
-| `"VAR"` | Variational / lifted | one block-tridiagonal solve; the only variant exposing the lag-one cross-covariance `Mk_smooth` (used by the EM) |
+| `"VAR"` | Variational / lifted | one block-tridiagonal solve; stores the lag-one cross-covariance `Mk_smooth`, as RTS does (used by the EM) |
 
 ```python
 from awesomepkf import ModelFactoryLinear, ParamLinear

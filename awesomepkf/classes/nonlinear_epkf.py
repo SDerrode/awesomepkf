@@ -6,6 +6,7 @@ Extended Pairwise Kalman filter (EPKF) implementation
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Generator
 
 import numpy as np
@@ -17,6 +18,7 @@ from awesomepkf.utils.exceptions import (
     NumericalError,
     ParamError,
 )
+from awesomepkf.utils.numerics import own_copies
 
 __all__ = ["NonLinear_EPKF"]
 
@@ -123,14 +125,14 @@ class NonLinear_EPKF(PKF):
         if step.xkp1 is None:
             self.ground_truth = False
 
-        yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+        yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)
 
         # --- Subsequent steps ---------------------------------------------------------
         accel_xy_xy: np.ndarray = self.zeros_dim_xy_xy.copy()
         z_iterated: np.ndarray = np.zeros((self.dim_xy, 1))
         expected_shape = (self.dim_xy, self.dim_xy)
 
-        while N is None or step.k < N:
+        for _ in itertools.count() if N is None else range(N):
 
             # Pairwise context: the augmented state is z_k = (X_k, Y_k), and
             # the transition g operates on z_k → z_{k+1}. Hence the Jacobian
@@ -197,4 +199,4 @@ class NonLinear_EPKF(PKF):
                     f"Step {new_k}: unexpected error during update step."
                 ) from e
 
-            yield step.k, step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update
+            yield step.k, *own_copies(step.xkp1, step.ykp1, step.Xkp1_predict, step.Xkp1_update)

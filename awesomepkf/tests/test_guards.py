@@ -8,10 +8,14 @@ import pytest
 from awesomepkf.classes.linear_pkf import Linear_PKF
 from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.nonlinear_epkf import NonLinear_EPKF
+from awesomepkf.classes.nonlinear_epks import NonLinear_EPKS
 from awesomepkf.classes.nonlinear_pf import NonLinear_PF
 from awesomepkf.classes.nonlinear_ppf import NonLinear_PPF
 from awesomepkf.classes.nonlinear_pps import NonLinear_PPS
 from awesomepkf.classes.nonlinear_ukf import NonLinear_UKF
+from awesomepkf.classes.nonlinear_uks import NonLinear_UKS
+from awesomepkf.classes.nonlinear_upkf import NonLinear_UPKF
+from awesomepkf.classes.nonlinear_upks import NonLinear_UPKS
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.learning import estimate_pmm_params
@@ -19,6 +23,7 @@ from awesomepkf.models.linear import ModelFactoryLinear
 from awesomepkf.models.linear._amq import LinearAmQ
 from awesomepkf.utils.exceptions import NumericalError, ParamError
 from awesomepkf.utils.io import data_to_dataframe, file_data_generator, save_dataframe_to_csv
+from awesomepkf.utils.metrics import _compute_quadratic_form
 
 # ----------------------------------------------------------------------
 # UKF on a linear model: H is rebuilt from A and B
@@ -261,3 +266,131 @@ def test_saved_data_are_read_back_exactly(tmp_path, dim_y, scale):
     save_dataframe_to_csv(data_to_dataframe(rows, 1, dim_y, withoutX=True), f)
     read = np.array([y.ravel() for _, _, y in file_data_generator(str(f), 1, dim_y)])
     np.testing.assert_array_equal(read, ys)
+
+
+# ----------------------------------------------------------------------
+# Control, number of steps, outputs
+# ----------------------------------------------------------------------
+
+
+def _controlled():
+    p = _linear(np.array([[0.8, 0.1], [0.5, 0.2]]), np.eye(2), 0.2 * np.eye(2), 1, pairwise=True,
+                G=np.array([[0.6], [0.3]]))
+    u = np.ones((6, 1))
+    return p, u, Linear_PKF(p, sKey=1).simulate_N_data(6, u=u)
+
+
+def test_filter_warns_when_the_control_is_forgotten(caplog):
+    """It ran as if ``u = 0``, without a word."""
+    p, u, sim = _controlled()
+    with caplog.at_level(logging.WARNING):
+        Linear_PKF(p).process_N_data(None, iter(sim), u=u)
+        Linear_PKS(p).process_N_data_smoother(None, iter(sim), u=u)
+        assert "control" not in caplog.text
+        Linear_PKF(p).process_N_data(None, iter(sim))
+    assert caplog.text.count("u is taken as zero") == 1
+    with pytest.raises(ParamError, match="more transitions"):
+        Linear_PKF(p).process_N_data(None, iter(sim), u=u[:3])
+    with caplog.at_level(logging.WARNING):
+        NonLinear_EPKF(p)
+    assert "NonLinear_EPKF ignores the control" in caplog.text
+
+
+def test_controlled_smoother_reads_only_the_steps_asked_for():
+    """It read the whole generator first: an endless one never returned."""
+    p, u, sim = _controlled()
+    served = []
+
+    def data():
+        for item in sim:
+            served.append(item[0])
+            yield item
+
+    Linear_PKS(p).process_N_data_smoother(2, data(), u=u)
+    assert served == [0, 1, 2]
+
+
+FILTERS = {
+    "pkf": Linear_PKF,
+    "epkf": NonLinear_EPKF,
+    "upkf": lambda p: NonLinear_UPKF(p, sigmaSet="wan2000"),
+    "ukf": lambda p: NonLinear_UKF(p, sigmaSet="wan2000"),
+    "pf": lambda p: NonLinear_PF(p, n_particles=20, sKey=1),
+    "ppf": lambda p: NonLinear_PPF(p, n_particles=20, sKey=1),
+}
+
+
+def _scalar(name):
+    """The same scalar classic model; the PF only takes nonlinear parameters."""
+    if name == "pf":
+        return _nonlinear(f=lambda x, t, dt: 0.9 * x + t, h=lambda x, w, dt: x + w)
+    return _classic(np.array([[0.9]]), np.array([[1.0]]))
+
+
+@pytest.mark.parametrize("name", FILTERS)
+def test_N_counts_the_steps_whatever_their_index(name):
+    """``N`` was compared with the index given by the data: numbered from 100, one step was done."""
+    p = _scalar(name)
+    sim = Linear_PKF(_scalar("pkf"), sKey=1).simulate_N_data(6)
+    ref = FILTERS[name](p).process_N_data(4, iter(sim))
+    out = FILTERS[name](p).process_N_data(4, iter([(k + 100, x, y) for k, x, y in sim]))
+    assert [r[0] for r in out] == [100, 101, 102, 103, 104]
+    np.testing.assert_array_equal([r[4] for r in out], [r[4] for r in ref])
+
+
+@pytest.mark.parametrize("name", FILTERS)
+def test_editing_an_output_changes_neither_the_history_nor_the_next_step(name):
+    p = _scalar(name)
+    sim = Linear_PKF(_scalar("pkf"), sKey=1).simulate_N_data(5)
+    copy = [(k, x.copy(), y.copy()) for k, x, y in sim]
+    ref, flt = FILTERS[name](p), FILTERS[name](p)
+    ref.process_N_data(None, iter(sim))
+    for _, *arrays in flt.process_filter(None, iter(copy)):
+        for a in arrays:
+            a[...] = 1e3
+    for r, s in zip(ref.history, flt.history, strict=True):
+        for key in ("xkp1", "ykp1", "Xkp1_predict", "Xkp1_update"):
+            np.testing.assert_array_equal(r[key], s[key])
+
+
+def test_editing_a_smoother_output_does_not_change_the_history():
+    p = _classic(np.array([[0.9]]), np.array([[1.0]]))
+    sim = Linear_PKF(p, sKey=1).simulate_N_data(5)
+    smoothers = [Linear_PKS(p), NonLinear_EPKS(p), NonLinear_UPKS(p, sigmaSet="wan2000"),
+                 NonLinear_UKS(p, sigmaSet="wan2000"), NonLinear_PPS(p, n_particles=20, sKey=1)]
+    for s in smoothers:
+        out = s.process_N_data_smoother(None, iter(sim))
+        before = s.history[2]["Xkp1_smooth"].copy()
+        out[2][5][...] = 1e3
+        np.testing.assert_array_equal(s.history[2]["Xkp1_smooth"], before)
+
+
+def test_linear_filter_refuses_a_nonlinear_model():
+    with pytest.raises(TypeError, match="ParamLinear"):
+        Linear_PKS(_nonlinear(f=lambda x, t, dt: x, h=lambda x, w, dt: x))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"n_particles": 0}, {"n_particles": 10.5}, {"n_particles": True}, {"resample_threshold": np.nan},
+     {"resample_threshold": -0.1}, {"resample_method": "stratifed"}],
+    ids=str,
+)
+@pytest.mark.parametrize("cls", [NonLinear_PF, NonLinear_PPF, NonLinear_PPS])
+def test_particle_settings_are_checked_at_construction(cls, bad):
+    """A wrong method was found at the first resampling, or never; a NaN threshold meant no resampling."""
+    with pytest.raises(ParamError, match=next(iter(bad))):
+        cls(_scalar("pf" if cls is NonLinear_PF else "ppf"), **bad)
+
+
+def test_uks_warns_about_correlated_noises_only_when_they_are(caplog):
+    p = _classic(np.array([[0.9]]), np.array([[1.0]]))
+    with caplog.at_level(logging.WARNING):
+        NonLinear_UKS(p, sigmaSet="wan2000")
+    assert "correlated" not in caplog.text
+
+
+def test_negative_variance_does_not_lower_the_nees():
+    np.testing.assert_array_equal(
+        _compute_quadratic_form(np.ones((3, 1)), [np.array([[v]]) for v in (1.0, -1.0, 2.0)]), [1.0, np.inf, 0.5]
+    )

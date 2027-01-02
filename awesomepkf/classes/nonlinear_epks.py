@@ -18,7 +18,7 @@ from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
 from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
-from awesomepkf.utils.numerics import solve_psd
+from awesomepkf.utils.numerics import own_copies, solve_psd
 
 # NOTE: InvertibilityError, NumericalError and StepValidationError may propagate
 # from the inherited forward pass (cf. NonLinear_EPKF.process_filter); they are
@@ -298,11 +298,13 @@ class NonLinear_EPKS(NonLinear_EPKF):
         for entry in self.history:
             yield (
                 entry["k"],
-                entry["xkp1"],
-                entry["ykp1"],
-                entry["Xkp1_predict"],
-                entry["Xkp1_update"],
-                entry["Xkp1_smooth"],
+                *own_copies(
+                    entry["xkp1"],
+                    entry["ykp1"],
+                    entry["Xkp1_predict"],
+                    entry["Xkp1_update"],
+                    entry["Xkp1_smooth"],
+                ),
             )
 
     def process_N_data_smoother(
