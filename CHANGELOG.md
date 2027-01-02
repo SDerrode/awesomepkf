@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.0] - 2027-01-02
+
 Results change only for the cases listed under "Fixed" and, at the rounding level, for the parts made faster. On the
 shipped models, every output of every filter and smoother is the same to the last bit, except `NonLinear_PPS`: its
 smoothed means move by less than 1e-11 standard deviation.
