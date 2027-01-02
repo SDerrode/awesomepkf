@@ -22,12 +22,13 @@ import pytest
 from awesomepkf.classes.linear_pkf import Linear_PKF
 from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
+from awesomepkf.learning.em_partial_dynamics import estimate_dynamics_em
 from awesomepkf.learning.em_partial_noise import (
     EMNoiseResult,
-    _gaussian_loglik,
     estimate_noise_em,
 )
 from awesomepkf.models.linear import ModelFactoryLinear
+from awesomepkf.tests._loglik import gaussian_loglik
 from awesomepkf.utils.exceptions import ParamError
 
 SEED = 7
@@ -79,7 +80,7 @@ def test_full_joint_maximizes_likelihood() -> None:
     # observed-data log-likelihood at the TRUE Q (single smoother pass)
     ks = Linear_PKS(param, method="VAR")
     ks.process_N_data_smoother(N=None, data_generator=iter(sim))
-    ll_true = _gaussian_loglik(ks.history)
+    ll_true = gaussian_loglik(ks.history)
 
     res = estimate_noise_em(param, sim, Q_init=np.eye(2), max_iter=55, tol=1e-6)
 
@@ -95,6 +96,18 @@ def test_rejects_short_data() -> None:
     param = _make_param(np.eye(2) * 0.1)
     with pytest.raises(ParamError):
         estimate_noise_em(param, [(0, None, np.zeros((1, 1)))])
+
+
+@pytest.mark.parametrize("estimate", [estimate_noise_em, estimate_dynamics_em])
+@pytest.mark.parametrize(
+    "bad, message",
+    [(np.array([[np.nan]]), "missing"), (np.array([[np.inf]]), "infinite"), (np.zeros((2, 1)), "dim_y")],
+    ids=["nan", "inf", "shape"],
+)
+def test_rejects_bad_observations(estimate, bad, message) -> None:
+    data = [(0, None, np.zeros((1, 1))), (1, None, bad), (2, None, np.zeros((1, 1)))]
+    with pytest.raises(ParamError, match=message):
+        estimate(_make_param(np.eye(2) * 0.1), data)
 
 
 def test_rejects_bad_Q_init() -> None:

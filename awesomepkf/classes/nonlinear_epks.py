@@ -17,7 +17,7 @@ from awesomepkf.classes.nonlinear_epkf import NonLinear_EPKF
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.classes.param_nonlinear import ParamNonLinear
 from awesomepkf.utils.display import rich_show_fields
-from awesomepkf.utils.exceptions import CovarianceError, FilterError, ParamError
+from awesomepkf.utils.exceptions import CovarianceError, FilterError
 from awesomepkf.utils.numerics import own_copies, solve_psd
 
 # NOTE: InvertibilityError, NumericalError and StepValidationError may propagate
@@ -47,11 +47,9 @@ class NonLinear_EPKS(NonLinear_EPKF):
 
     Implementation notes
     --------------------
-    The Jacobian is **recomputed** in the backward pass at the same
-    linearisation point :math:`(X_{n|n}, y_n)` as the forward used. The
-    linearisation point is stored in the forward record (``Xkp1_update``
-    and ``ykp1``), so reuse is exact. Cost: one extra Jacobian
-    evaluation per step — same order of magnitude as the forward.
+    The backward pass uses the moments of each prediction, linearised at
+    :math:`(X_{n|n}, y_n)`, as the forward pass computed them: no second
+    evaluation of the model.
 
     Parameters
     ----------
@@ -86,39 +84,6 @@ class NonLinear_EPKS(NonLinear_EPKF):
     ) -> None:
         super().__init__(param, sKey, verbose)
         self.joseph: bool = joseph
-
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
-
-    def _jacobian_at(self, z_lin: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """
-        Evaluate ``param.jacobiens_g`` at the augmented state ``z_lin``
-        and return the two ``(dim_xy, dim_xy)`` matrices ``(An, Bn)``.
-
-        Mirrors the shape validation performed in
-        :meth:`NonLinear_EPKF.process_filter` so the backward pass
-        cannot silently drift from the forward.
-        """
-        An, Bn = self.param.jacobiens_g(z_lin, self.zeros_dim_xy_1, self.dt)
-        expected_shape = (self.dim_xy, self.dim_xy)
-        if An.ndim == 2:
-            if An.shape != expected_shape or Bn.shape != expected_shape:
-                raise ParamError(
-                    f"Jacobian returned matrices of wrong shape in backward "
-                    f"pass: An={An.shape}, Bn={Bn.shape}, expected "
-                    f"{expected_shape}."
-                )
-            return An, Bn
-        # Batched 3D Jacobian (rare): take the first slice, consistent
-        # with what the forward pass does implicitly.
-        if An.shape[1:] != expected_shape or Bn.shape[1:] != expected_shape:
-            raise ParamError(
-                f"Jacobian returned matrices of wrong shape in backward "
-                f"pass: An={An.shape}, Bn={Bn.shape}, expected "
-                f"(N, {self.dim_xy}, {self.dim_xy})."
-            )
-        return An[0], Bn[0]
 
     # ------------------------------------------------------------------
     # Smoother
@@ -169,8 +134,7 @@ class NonLinear_EPKS(NonLinear_EPKF):
             "forward produced no records" guard.
         """
         # 1) Forward pass — drains EPKF into self.history
-        for _ in self.process_filter(N=N, data_generator=data_generator):
-            pass
+        predictions = self._forward_pass(N, data_generator)
 
         N_records: int = len(self.history)
         if N_records == 0:
@@ -193,10 +157,8 @@ class NonLinear_EPKS(NonLinear_EPKF):
 
         # Pre-allocated scratch buffers (writable blocks only — see
         # Linear_PKS for the invariant rationale).
-        P_aug: np.ndarray = self.zeros_dim_xy_xy.copy()
         P_zz_smooth: np.ndarray = self.zeros_dim_xy_xy.copy()
         delta_Z: np.ndarray = self.zeros_dim_xy_1.copy()
-        z_lin: np.ndarray = self.zeros_dim_xy_1.copy()
 
         if self.joseph:
             dim_jnt: int = self.dim_x + self.dim_xy
@@ -211,28 +173,15 @@ class NonLinear_EPKS(NonLinear_EPKF):
 
             Xf_n: np.ndarray = cur["Xkp1_update"]
             Pf_n: np.ndarray = cur["PXXkp1_update"]
-            Yn: np.ndarray = cur["ykp1"]
 
             Xp_npo: np.ndarray = nxt["Xkp1_predict"]
             ikp1: np.ndarray = nxt["ikp1"]
             Xs_npo: np.ndarray = nxt["Xkp1_smooth"]
             Ps_npo: np.ndarray = nxt["PXXkp1_smooth"]
 
-            # Re-linearise at the exact point the forward used at step n.
-            # NOTE: in the EPKF forward, the Jacobian was evaluated at
-            # z_iterated = (X_{n|n}, y_n) just before predicting n -> n+1.
-            z_lin[: self.dim_x] = Xf_n
-            z_lin[self.dim_x :] = Yn
-            An, Bn = self._jacobian_at(z_lin)
-
-            # Predicted joint covariance P^{ZZ}_{n+1|n}:
-            #   P_{n+1|n} = A diag(P^{xx}_{n|n}, 0) A^T + B Q B^T
-            P_aug[: self.dim_x, : self.dim_x] = Pf_n
-            P_zz_npo: np.ndarray = An @ P_aug @ An.T + Bn @ self.param.mQ @ Bn.T
-            P_zz_npo = 0.5 * (P_zz_npo + P_zz_npo.T)  # forward also symmetrises
-
-            # Cross-cov Cov(X_n, Z_{n+1} | y_{1:n}) = [P^{xx}_{n|n}, 0] A^T
-            cross_X: np.ndarray = (P_aug @ An.T)[: self.dim_x, :]
+            # P^{ZZ}_{n+1|n} = A diag(P^{xx}_{n|n}, 0) A^T + B Q B^T and
+            # Cov(X_n, Z_{n+1} | y_{1:n}) = [P^{xx}_{n|n}, 0] A^T, kept by the forward pass
+            P_zz_npo, cross_X = predictions[i]
 
             # Gain
             try:

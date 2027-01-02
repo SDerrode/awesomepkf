@@ -38,7 +38,7 @@ from awesomepkf.learning.em_partial_dynamics import (
     back_action_lrt,
     estimate_dynamics_em,
 )
-from awesomepkf.learning.em_partial_noise import estimate_noise_em
+from awesomepkf.learning.em_partial_noise import _e_step, estimate_noise_em
 from awesomepkf.models.linear import ModelFactoryLinear
 from awesomepkf.models.linear._amq import LinearAmQ
 from awesomepkf.models.nonlinear import ModelFactoryNonLinear
@@ -612,6 +612,37 @@ def test_dynamics_m_step_solves_its_normal_equations(learn):
     np.testing.assert_allclose(gradient(A)[rows], 0.0, atol=1e-6)
     np.testing.assert_array_equal(A[:, :dx], p.A[:, :dx])
     np.testing.assert_array_equal(A[fixed], p.A[fixed])
+
+
+@pytest.mark.parametrize("units", [None, (1e5, 1e-5, 1e4, 1e-4)], ids=["units of the model", "mixed units"])
+@pytest.mark.parametrize("N", [1, 2, 60])
+def test_em_e_step_is_the_conditional_law(N, units):
+    """Means, covariances and lag-one covariances, before and after the gain settles."""
+    p = _random_pairwise(2, 2, seed=8)
+    T = np.ones(4) if units is None else np.array(units)
+    ys = [y for _, _, y in Linear_PKF(p, sKey=3).simulate_N_data(N)]
+    oracle = _dense(p, ys)
+    xs, Ps, Ms, ll = _e_step(
+        np.hstack(ys).T * T[2:], p.A * T[:, None] / T, p.B @ p.mQ @ p.B.T * np.outer(T, T),
+        p.mz0.ravel() * T, p.Pz0 * np.outer(T, T), 2,
+    )
+    back = np.outer(T[:2], T[:2])
+    for n in range(N + 1):
+        m, P = oracle.given(oracle.x(n), N)
+        np.testing.assert_allclose(xs[n] / T[:2], m.ravel(), atol=1e-9)
+        np.testing.assert_allclose(Ps[n] / back, P, atol=1e-9)
+        if n < N:
+            _, P = oracle.given(np.r_[oracle.x(n + 1), oracle.x(n)], N)
+            np.testing.assert_allclose(Ms[n] / back, P[:2, 2:], atol=1e-9)
+    assert ll + N * np.log(T[2:]).sum() == pytest.approx(oracle.loglik(), abs=1e-8)
+
+
+def test_em_e_step_keeps_its_digits_when_a_noise_is_tiny():
+    """``y`` almost fixes ``x``: the variance is that of a static regression, to rounding."""
+    A, Q = np.array([[0.0, 0.3], [0.7, -0.2]]), np.diag([1.0, 1e-12])
+    Y = np.random.default_rng(0).normal(size=(30, 1))
+    _, Ps, _, _ = _e_step(Y, A, Q, np.zeros(2), np.eye(2), 1)
+    np.testing.assert_allclose(Ps[1:-1, 0, 0], 1.0 / (1.0 + 0.49e12), rtol=1e-12)
 
 
 @pytest.mark.parametrize("name", ["model_x1_y1_AQ_pairwise", "model_x2_y2_AQ_pairwise", "model_x3_y1_AQ_pairwise"])

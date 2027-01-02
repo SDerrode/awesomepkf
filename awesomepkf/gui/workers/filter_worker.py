@@ -7,12 +7,10 @@ and a cooperative ``cancel()`` method (a flag checked between filter steps).
 
 The actual filter execution reuses :class:`awesomepkf.base_classes.filter_runner.FilterRunner`
 so we don't fork the well-tested filter pipeline. When ``FilterJob.smoother``
-is True, the worker additionally instantiates the smoother class matching
-the chosen filter (cf. :mod:`awesomepkf.gui.smoother_mapping`) and runs its
-backward pass on the same trajectory (replayed from the forward filter's
-recorded ``(k, xkp1, ykp1)`` history). The resulting ``Xkp1_smooth`` /
-``PXXkp1_smooth`` series is then merged into the forward history dicts
-before being emitted via the ``finished`` signal.
+is True, the worker runs the smoother class matching the chosen filter
+(cf. :mod:`awesomepkf.gui.smoother_mapping`) instead: its forward pass is the
+filter, so one run gives both the filter fields and the smoother ones. If the
+smoother fails, the filter is run alone.
 """
 
 from __future__ import annotations
@@ -155,8 +153,23 @@ class FilterWorker(QObject):
         if self._cancelled:
             return {"cancelled": True}
 
-        self.progress.emit("Running filter…")
-        history = runner.run()
+        smooth = self._job.smoother and self._job.filter_name in SMOOTHER_MAP
+        smoother_error = None
+        if self._job.smoother and not smooth:
+            logging.getLogger(__name__).warning(
+                "%s has no smoother: only the filter was run.", runner.spec.acronym,
+            )
+        if smooth:
+            self.progress.emit("Running filter and smoother…")
+            try:
+                history = self._run_smoother(runner)
+            except Exception as exc:
+                smoother_error = _format_exception_chain(exc)
+                smooth = False
+                runner = self._build_runner()
+        if not smooth:
+            self.progress.emit("Running filter…")
+            history = runner.run()
         if self._cancelled:
             self.progress.emit("Cancelled.")
             return {"cancelled": True}
@@ -169,26 +182,14 @@ class FilterWorker(QObject):
             "param": runner.param,
             "spec": runner.spec,
             "job": self._job,
-            "smoother_used": False,
-            "smoother_error": None,
+            "smoother_used": smooth,
+            "smoother_error": smoother_error,
         }
 
-        if self._job.smoother:
-            if self._job.filter_name not in SMOOTHER_MAP:
-                logging.getLogger(__name__).warning(
-                    "%s has no smoother: only the filter was run.", runner.spec.acronym,
-                )
-            else:
-                self.progress.emit("Running backward smoother…")
-                try:
-                    self._run_smoother(runner)
-                    self.progress.emit("Computing smoothed metrics…")
-                    payload["smoother_metrics"] = _metrics(
-                        runner, hist, "Xkp1_smooth", "PXXkp1_smooth", innovations=False,
-                    )
-                    payload["smoother_used"] = True
-                except Exception as exc:
-                    payload["smoother_error"] = _format_exception_chain(exc)
+        if smooth:
+            payload["smoother_metrics"] = _metrics(
+                runner, hist, "Xkp1_smooth", "PXXkp1_smooth", innovations=False,
+            )
         if self._cancelled:
             return {"cancelled": True}
         return payload
@@ -212,13 +213,10 @@ class FilterWorker(QObject):
             model_kwargs=self._job.overrides,
         )
 
-    def _run_smoother(self, runner: FilterRunner) -> None:
-        """Instantiate the smoother matching the job's filter and replay
-        the forward trajectory through it. The resulting ``Xkp1_smooth``
-        / ``PXXkp1_smooth`` / ``Gk_smooth`` (or ``w_smooth`` for PPS)
-        fields are merged into the existing forward-pass history dicts
-        so the SingleRunTab can plot them in the same record stream."""
-        smoother = make_smoother(
+    def _run_smoother(self, runner: FilterRunner) -> list[dict]:
+        """Run the smoother matching the job's filter; return its history, which holds
+        the fields of the filter too."""
+        runner.runner_instance = make_smoother(
             self._job.filter_name,
             param=runner.param,
             sKey=self._job.seed,
@@ -227,32 +225,11 @@ class FilterWorker(QObject):
             n_particles=self._job.n_particles,
             joseph=self._job.joseph,
         )
-        # Replay the EXACT trajectory the forward filter saw, so the
-        # smoother re-runs forward+backward on identical data.
-        fwd_history = runner.runner_instance.history._history
-
-        def replay():
-            for step in fwd_history:
-                yield (
-                    int(step["k"]),
-                    step.get("xkp1"),
-                    step.get("ykp1"),
-                )
-
-        # Drain the smoother — populates its OWN ``history`` with the
-        # forward filter outputs PLUS the smoother fields.
-        for _ in smoother.process_smoother(N=None, data_generator=replay()):
-            pass
-
-        # Merge the smoother fields into the FilterRunner's history dicts
-        # so downstream consumers (the GUI plot / metrics) can pick them
-        # up alongside Xkp1_update / PXXkp1_update.
-        smoother_hist = smoother.history._history
-        smoother_fields = ("Xkp1_smooth", "PXXkp1_smooth", "Gk_smooth", "w_smooth")
-        for fwd_rec, sm_rec in zip(fwd_history, smoother_hist, strict=True):
-            for field in smoother_fields:
-                if field in sm_rec:
-                    fwd_rec[field] = sm_rec[field]
+        history = runner.run()
+        for rec in history:  # the clouds of the PPS: nothing displays them, and they are large
+            rec.pop("particles", None)
+            rec.pop("weights", None)
+        return history
 
 
 def _metrics(

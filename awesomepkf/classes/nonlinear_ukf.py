@@ -238,12 +238,14 @@ class NonLinear_UKF(PKF):
         tuple
             ``(x_pred, P_xx_pred, y_pred, P_yy, P_xy)``.
         """
-        _, noise, sx = self._augmented_points(x_upd, P_upd)  # sx: (n, dx, 1)
+        pts, noise, sx = self._augmented_points(x_upd, P_upd)  # sx: (n, dx, 1)
         sy = self.param.h(sx, noise[:, self.dim_x :], self.dt)  # (n, dy, 1)
         Wm, Wc = self._aug_set.Wm, self._aug_set.Wc
         x_pred = np.sum(Wm[:, None, None] * sx, axis=0)
         y_pred = np.sum(Wm[:, None, None] * sy, axis=0)
         dxs, dys = sx - x_pred, sy - y_pred
+        if self._predictions is not None:  # with Cov(X_n, X_{n+1})
+            self._predictions.append((x_pred, np.einsum("i,ijk,ilk->jl", Wc, pts - x_upd, dxs)))
         P_xx = np.einsum("i,ijk,ilk->jl", Wc, dxs, dxs)
         P_yy = np.einsum("i,ijk,ilk->jl", Wc, dys, dys)
         P_xy = np.einsum("i,ijk,ilk->jl", Wc, dxs, dys)
@@ -391,6 +393,11 @@ class NonLinear_UKF(PKF):
 
                 # Predicted covariance  P_xx_pred = Σ Wc_i · δf_i δf_iᵀ  +  Q
                 diffs_f = sigma_f - x_pred  # (n_sigma, dim_x, 1)
+                if self._predictions is not None:  # with Cov(X_n, X_{n+1}): Q does not enter it
+                    cross = np.einsum(
+                        "i,ijk,ilk->jl", self.sigma_pred_set.Wc, sigma_pred - step.Xkp1_update, diffs_f
+                    )
+                    self._predictions.append((x_pred, cross))
                 P_xx_pred: np.ndarray = (
                     np.einsum("i,ijk,ilk->jl", self.sigma_pred_set.Wc, diffs_f, diffs_f)
                     + self._Q_x

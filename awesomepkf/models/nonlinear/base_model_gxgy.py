@@ -1,11 +1,9 @@
 from abc import ABC, abstractmethod
 
-import numpy as np
 import sympy as sp
 
 from awesomepkf.models.nonlinear._latex_helpers import _LatexBuilder
 from awesomepkf.models.nonlinear.base_model_nonlinear import BaseModelNonLinear
-from awesomepkf.utils.exceptions import NumericalError
 
 __all__ = ["BaseModelGxGy"]
 
@@ -121,10 +119,9 @@ class BaseModelGxGy(BaseModelNonLinear, ABC):
         # Note: if an expression is constant (e.g. Bn = I for additive noise),
         # lambdify returns an ndarray instead of a callable.
         # We normalise via _wrap_lambdify to guarantee a callable in all cases.
-        self._gx_num = self._lambdify(all_syms, self._sgx)
-        self._gy_num = self._lambdify(all_syms, self._sgy)
-        self._An_num = self._lambdify(all_syms, self._sAn)
-        self._Bn_num = self._lambdify(all_syms, self._sBn)
+        # One function for [gx; gy] and one for [An; Bn]: the filters need both parts.
+        self._g_num = self._lambdify(all_syms, sg)
+        self._AnBn_num = self._lambdify(all_syms, self._sAn.col_join(self._sBn))
 
     # ------------------------------------------------------------------
     # Internal numerical evaluations
@@ -142,66 +139,6 @@ class BaseModelGxGy(BaseModelNonLinear, ABC):
             + tuple(u[i, :, 0].T)
         )
 
-    def _eval_gx(self, x, y, t, u):
-        """
-        Evaluates gx(x, y, t, u) numerically.
-          2D  : x(dim_x,1), y(dim_y,1), ...  → (dim_x, 1)
-          3D  : x(N,dim_x,1), ...             → (N, dim_x, 1)
-        """
-        return self._safe_eval(
-            "_eval_gx", self._gx_num,
-            lambda i: self._args(x, y, t, u, i),
-            (self.dim_x, 1), x,
-        )
-
-    def _eval_gy(self, x, y, t, u):
-        """
-        Evaluates gy(x, y, t, u) numerically.
-          2D  : → (dim_y, 1)
-          3D  : → (N, dim_y, 1)
-        """
-        return self._safe_eval(
-            "_eval_gy", self._gy_num,
-            lambda i: self._args(x, y, t, u, i),
-            (self.dim_y, 1), x,
-        )
-
-    def _eval_An(self, x, y, t, u):
-        """
-        Evaluates An = dg/dz numerically.
-          2D  : → (dim_xy, dim_xy)
-          3D  : → (N, dim_xy, dim_xy)
-        """
-        nz = self.dim_xy
-        return self._safe_eval(
-            "_eval_An", self._An_num,
-            lambda i: self._args(x, y, t, u, i),
-            (nz, nz), x,
-        )
-
-    def _eval_Bn(self, x, y, t, u):
-        """
-        Evaluates Bn = dg/d_noise numerically.
-          2D  : → (dim_xy, dim_xy)
-          3D  : → (N, dim_xy, dim_xy)
-        """
-        nz = self.dim_xy
-        return self._safe_eval(
-            "_eval_Bn", self._Bn_num,
-            lambda i: self._args(x, y, t, u, i),
-            (nz, nz), x,
-        )
-
-    # ------------------------------------------------------------------
-    # Interfaces called by _g and jacobiens_g (BaseModelNonLinear)
-    # ------------------------------------------------------------------
-
-    def _gx(self, x, y, t, u, dt):
-        return self._eval_gx(x, y, t, u)
-
-    def _gy(self, x, y, t, u, dt):
-        return self._eval_gy(x, y, t, u)
-
     def _jacobiens_g(self, x, y, t, u, dt):
         """
         Direct Jacobians of g(z, noise) = [gx(x,y,t,u) ; gy(x,y,t,u)].
@@ -209,13 +146,14 @@ class BaseModelGxGy(BaseModelNonLinear, ABC):
             An = dg/dz     (dim_xy, dim_xy)   evaluated at (x, y, t, u)
             Bn = dg/dnoise (dim_xy, dim_xy)   evaluated at (x, y, t, u)
 
-        No chain rule: gx and gy are evaluated at the same point (x, y).
+        Batch inputs ``(N, dim, 1)`` give ``(N, dim_xy, dim_xy)``. No chain rule:
+        gx and gy are evaluated at the same point (x, y).
         """
-        # The _eval_* methods catch FloatingPointError → NumericalError upstream.
-        # We simply let NumericalError propagate without intercepting it.
-        An = self._eval_An(x, y, t, u)
-        Bn = self._eval_Bn(x, y, t, u)
-        return An, Bn
+        nz = self.dim_xy
+        AnBn = self._safe_eval(
+            "_jacobiens_g", self._AnBn_num, lambda i: self._args(x, y, t, u, i), (2 * nz, nz), x,
+        )
+        return AnBn[..., :nz, :], AnBn[..., nz:, :]
 
     # ------------------------------------------------------------------
     def _g(self, x, y, t, u, dt):
@@ -234,18 +172,9 @@ class BaseModelGxGy(BaseModelNonLinear, ABC):
                 )
                 assert x.shape[0] == y.shape[0] == t.shape[0] == u.shape[0]
 
-        try:
-            gx_val = self._gx(x, y, t, u, dt)
-            gy_val = self._gy(x, y, t, u, dt)
-            if x.ndim == 2:
-                return np.vstack((gx_val, gy_val))
-            return np.concatenate((gx_val, gy_val), axis=1)
-        except NumericalError:
-            raise
-        except ValueError as e:
-            raise NumericalError(
-                f"[{self.__class__.__name__}] _g: shape mismatch during stack: {e}"
-            ) from e
+        return self._safe_eval(
+            "_g", self._g_num, lambda i: self._args(x, y, t, u, i), (self.dim_xy, 1), x,
+        )
 
     # ------------------------------------------------------------------
     def latex_model(self) -> str:

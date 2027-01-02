@@ -9,19 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Results change only for the cases listed under "Fixed". On the shipped models, every output of every filter and smoother
-is the same to the last bit.
+Results change only for the cases listed under "Fixed" and, at the rounding level, for the parts made faster. On the
+shipped models, every output of every filter and smoother is the same to the last bit, except `NonLinear_PPS`: its
+smoothed means move by less than 1e-11 standard deviation.
 
 ### Added
 - `Linear_PKF.process_filter` and `process_N_data` take the control `u`, as the linear smoothers do.
 - The RTS smoother stores `Mk_smooth`, the lag-one covariance `Cov(X_{n+1}, X_n | y)` that only the variational smoother
   gave, and the smoothed law of a missing observation: `Ykp1_smooth` and `PYYkp1_smooth`, on the gap steps only.
 
+### Changed
+- The partial EM (`estimate_noise_em`, `estimate_dynamics_em`) filters and smooths arrays instead of building a smoother
+  at each iteration: 11 to 16 times faster on 500 steps. The estimates agree with the previous ones to 1e-12. With a
+  very small observation noise the smoothed variances are more accurate (relative error 2e-16 instead of 1e-4 for a
+  noise of 1e-12). `sKey`, which had no effect on the estimates, is not used any more. An infinite `y`, or a
+  `y` of the wrong size, raises `ParamError`.
+- `back_action_lrt` is 2 to 6 times faster. The statistic is the same to 1e-11; `A_xy`, where the optimiser stops, can
+  move by about 1e-5 on coefficients that the data hardly determine.
+- `NonLinear_PPS` runs 3 to 5 times faster with 300 particles, and its backward pass needs less memory.
+- `NonLinear_EPKS`, `NonLinear_UPKS` and `NonLinear_UKS` keep the moments of the forward pass instead of computing them
+  again: about 15 to 35 % faster, same results.
+- The models given by `gx` and `gy` are evaluated with one call instead of two.
+- GUI: the filter and its smoother run in one pass, 1.5 to 3 times faster, same results.
+
 ### Fixed
 Results change for the cases below.
 - `Linear_PKF` on a model with a control matrix `G` ignored the control without a word. It now applies `u`, and warns
-  when `G` is set and `u` is not given.
-  The other filters still ignore it on a linear model, and now say so.
+  when `G` is set and `u` is not given. The other filters still ignore it on a linear model, and now say so.
 - `N` counts the steps, whatever their index. It was compared with the index given by the data: on records numbered from
   100, `N = 50` processed one step.
 - The arrays given by a filter or a smoother are copies. Editing one changed the history and, for the EPKF, the UPKF and

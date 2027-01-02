@@ -29,8 +29,8 @@ from awesomepkf.learning.em_partial_dynamics import (
     back_action_lrt,
     estimate_dynamics_em,
 )
-from awesomepkf.learning.em_partial_noise import _gaussian_loglik
 from awesomepkf.models.linear._amq import LinearAmQ
+from awesomepkf.tests._loglik import gaussian_loglik
 from awesomepkf.utils.exceptions import ParamError
 
 SEED = 7
@@ -156,7 +156,7 @@ def test_y_loglik_matches_filter_history() -> None:
     sim = list(Linear_PKF(param, sKey=SEED).simulate_N_data(200))
     smoother = Linear_PKS(param, method="VAR")
     smoother.process_N_data_smoother(N=None, data_generator=iter(sim))
-    ll_lib = _gaussian_loglik(smoother.history)
+    ll_lib = gaussian_loglik(smoother.history)
     ll_fast = _y_loglik(_records_to_Y(sim, 1), param.A, param.mQ, param.mz0, param.Pz0, 1)
     assert abs(ll_fast - ll_lib) < 1e-8
     assert abs(_ref_y_loglik(_records_to_Y(sim, 1), param.A, param.mQ, 1, 1) - ll_lib) < 1e-8

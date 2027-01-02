@@ -39,11 +39,11 @@ class NonLinear_UPKS(NonLinear_UPKF):
     covariance replacing their analytical-Jacobian counterparts of the
     EPKS.
 
-    Sigma points are regenerated in the backward pass at the same
+    These moments are kept by the forward pass, which draws the points at the
     augmented mean ``(X_{n|n}, 0_{noise})`` and augmented covariance
-    ``diag(P^{xx}_{n|n}, mQ)`` as the forward used. The pairwise
+    ``diag(P^{xx}_{n|n}, mQ)``. The pairwise
     observation ``y_n`` is inserted between the state and the noise
-    components before evaluating ``g``, exactly like the forward.
+    components before evaluating ``g``.
 
     The smoothing gain is
 
@@ -74,12 +74,8 @@ class NonLinear_UPKS(NonLinear_UPKF):
 
     Cost
     ----
-    The backward pass regenerates and propagates a new set of sigma
-    points at every step (the forward does not store them). Total cost
-    is therefore roughly twice the forward UPKF — ``2 N \\cdot n_\\sigma``
-    calls to ``param.g``, where ``n_\\sigma`` depends on the chosen
-    sigma-point set (typically ``2 \\cdot (2 p + q) + 1`` for
-    ``wan2000``).
+    The backward pass adds one Cholesky of size ``dim_x + dim_y`` per step and no
+    call to ``param.g``.
 
     History schema additions
     ------------------------
@@ -102,64 +98,6 @@ class NonLinear_UPKS(NonLinear_UPKF):
     ) -> None:
         super().__init__(param, sigmaSet, sKey, verbose)
         self.joseph: bool = joseph
-
-    # ------------------------------------------------------------------
-    # Helper: sigma-point propagation at step n
-    # ------------------------------------------------------------------
-
-    def _propagate_sigma_at(
-        self,
-        Xf_n: np.ndarray,
-        Pf_n: np.ndarray,
-        Yn: np.ndarray,
-        Pa_base: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """
-        Regenerate sigma points around ``(X_{n|n}, 0_{noise})``, propagate
-        them through ``g`` with the observation ``y_n`` inserted, and
-        return the propagated stack along with the X-part of the input
-        sigma stack (needed for the cross-covariance).
-
-        Mirrors the forward pass code path of
-        :meth:`NonLinear_UPKF.process_filter` exactly.
-
-        Returns
-        -------
-        sigma_X : np.ndarray, shape ``(n_sigma, dim_x, 1)``
-            X-part of the sigma points before propagation — used for the
-            X-side of the cross-covariance.
-        sigma_propag : np.ndarray, shape ``(n_sigma, dim_xy, 1)``
-            Sigma points after propagation through ``g``.
-        """
-        n_aug: int = 2 * self.dim_x + self.dim_y
-
-        za = np.zeros((n_aug, 1))
-        za[: self.dim_x] = Xf_n
-
-        Pa = Pa_base.copy()
-        Pa[: self.dim_x, : self.dim_x] = Pf_n
-
-        sigma_without_y = self.sigma_point_set_obj._sigma_point(za, Pa)
-        sigma_stack = np.array(sigma_without_y)         # (n_sigma, n_aug, 1)
-        n_sigma = sigma_stack.shape[0]
-
-        y_tiled = np.tile(Yn, (n_sigma, 1, 1))           # (n_sigma, dim_y, 1)
-        sigma_with_y = np.concatenate(
-            [
-                sigma_stack[:, : self.dim_x, :],         # X part
-                y_tiled,                                 # observation
-                sigma_stack[:, self.dim_x :, :],         # noise part
-            ],
-            axis=1,
-        )                                                # (n_sigma, 2*dim_xy, 1)
-
-        z_batch, noise_batch = np.split(
-            sigma_with_y, [self.dim_xy], axis=1
-        )
-        sigma_propag = self.param.g(z_batch, noise_batch, self.dt)
-
-        sigma_X = sigma_stack[:, : self.dim_x, :]
-        return sigma_X, sigma_propag
 
     # ------------------------------------------------------------------
     # Smoother
@@ -206,8 +144,7 @@ class NonLinear_UPKS(NonLinear_UPKF):
             empty-history guard.
         """
         # 1) Forward pass — drains UPKF into self.history
-        for _ in self.process_filter(N=N, data_generator=data_generator):
-            pass
+        predictions = self._forward_pass(N, data_generator)
 
         N_records: int = len(self.history)
         if N_records == 0:
@@ -229,12 +166,6 @@ class NonLinear_UPKS(NonLinear_UPKF):
             Gk_smooth=np.zeros((self.dim_x, self.dim_xy)),
         )
 
-        # Pre-allocated buffers — augmented covariance base (the noise block
-        # is constant; only the X block is overwritten each iteration).
-        n_aug: int = 2 * self.dim_x + self.dim_y
-        Pa_base = np.zeros((n_aug, n_aug))
-        Pa_base[self.dim_x :, self.dim_x :] = self.param.mQ
-
         P_zz_smooth = self.zeros_dim_xy_xy.copy()
         delta_Z = self.zeros_dim_xy_1.copy()
 
@@ -244,9 +175,6 @@ class NonLinear_UPKS(NonLinear_UPKF):
             J = np.zeros((self.dim_x, dim_jnt))
             J[: self.dim_x, : self.dim_x] = self.eye_dim_x
 
-        Wm = self.sigma_point_set_obj.Wm
-        Wc = self.sigma_point_set_obj.Wc
-
         weak_steps = 0
         for i in range(N_records - 2, -1, -1):
             cur = self.history[i]
@@ -254,36 +182,14 @@ class NonLinear_UPKS(NonLinear_UPKF):
 
             Xf_n: np.ndarray = cur["Xkp1_update"]
             Pf_n: np.ndarray = cur["PXXkp1_update"]
-            Yn: np.ndarray = cur["ykp1"]
 
             Xs_npo: np.ndarray = nxt["Xkp1_smooth"]
             Ps_npo: np.ndarray = nxt["PXXkp1_smooth"]
             Ynpo: np.ndarray = nxt["ykp1"]  # y_{n+1}
 
-            # Regenerate + propagate sigma points at step n's linearisation
-            # point (same as the forward).
-            sigma_X, sigma_propag = self._propagate_sigma_at(
-                Xf_n, Pf_n, Yn, Pa_base
-            )
-
-            # Predicted joint mean from sigma points (use this consistently
-            # for both the cross-covariance diffs AND the mean-update Δ).
-            Zhat_npo = np.sum(
-                Wm[:, None, None] * sigma_propag, axis=0
-            )                                            # (dim_xy, 1)
-
-            # Predicted joint covariance from sigma points
-            diffs_Z = sigma_propag - Zhat_npo            # (n_sigma, dim_xy, 1)
-            P_zz_npo = np.einsum(
-                "i,ijk,ilk->jl", Wc, diffs_Z, diffs_Z
-            )
-            P_zz_npo = 0.5 * (P_zz_npo + P_zz_npo.T)
-
-            # Cross-covariance Cov(X_n, Z_{n+1} | y_{1:n}) — shape (dim_x, dim_xy)
-            diffs_X = sigma_X - Xf_n                     # (n_sigma, dim_x, 1)
-            cross_X = np.einsum(
-                "i,ijk,ilk->jl", Wc, diffs_X, diffs_Z
-            )
+            # Predicted joint mean and covariance, and Cov(X_n, Z_{n+1} | y_{1:n}),
+            # kept by the forward pass
+            Zhat_npo, P_zz_npo, cross_X = predictions[i]
 
             # Smoothing gain
             try:
@@ -298,7 +204,7 @@ class NonLinear_UPKS(NonLinear_UPKF):
                     step=cur["k"],
                 ) from e
 
-            # Mean update — uses backward-recomputed Zhat to stay
+            # Mean update — uses the Zhat of the sigma points to stay
             # self-consistent with the cross-covariance diffs.
             #     delta_Z = (X_{n+1|N} - Xhat_{n+1|n}^bw ; y_{n+1} - Yhat_{n+1|n}^bw)
             delta_Z[: self.dim_x] = Xs_npo - Zhat_npo[: self.dim_x]

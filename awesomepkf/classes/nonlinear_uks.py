@@ -56,8 +56,8 @@ class NonLinear_UKS(NonLinear_UKF):
             (P^{xx}_{n+1|n})^{-1}
         \\;\\in\\; \\RR^{p \\times p}.
 
-    The cross-covariance is estimated from sigma points regenerated at
-    ``(X_{n|n}, P^{xx}_{n|n})`` and propagated through ``f``. The
+    The cross-covariance is estimated from the sigma points of the forward
+    pass, drawn at ``(X_{n|n}, P^{xx}_{n|n})`` and propagated through ``f``. The
     predicted covariance ``P^{xx}_{n+1|n}`` — which includes the
     additive process-noise term ``Q_x`` — is read from the forward
     history record, so the smoothing gain remains consistent with the
@@ -84,11 +84,8 @@ class NonLinear_UKS(NonLinear_UKF):
 
     Cost
     ----
-    The backward pass regenerates sigma points (dimension ``dim_x``
-    only when the noise is additive, not augmented with the observation or
-    process noise — much cheaper than the UPKS regeneration). Total cost is roughly the
-    forward UKF + one extra Cholesky of size ``dim_x`` and
-    ``n_\\sigma`` calls to ``param.f`` per backward step.
+    The cross-covariances are kept by the forward pass: the backward pass adds
+    one Cholesky of size ``dim_x`` per step and no call to ``param.f``.
 
     History schema additions
     ------------------------
@@ -127,38 +124,6 @@ class NonLinear_UKS(NonLinear_UKF):
                 "recursion in X alone is not the exact smoother for this model; "
                 "use a pairwise smoother (NonLinear_UPKS / NonLinear_EPKS) instead."
             )
-
-    # ------------------------------------------------------------------
-    # Helper: sigma-point propagation through f at step n
-    # ------------------------------------------------------------------
-
-    def _propagate_sigma_f_at(
-        self,
-        Xf_n: np.ndarray,
-        Pf_n: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """
-        Regenerate the forward sigma points around ``(X_{n|n}, P^{xx}_{n|n})``
-        (on ``[x; noise]`` when the noise is not additive) and propagate them
-        through ``f``.
-
-        Returns
-        -------
-        sigma_pred : np.ndarray, shape ``(n_sigma, dim_x, 1)``
-            Sigma points before propagation — used for the X-side of
-            the cross-covariance.
-        sigma_f : np.ndarray, shape ``(n_sigma, dim_x, 1)``
-            Sigma points after propagation through ``f``.
-        """
-        if self._aug_set is not None:
-            sigma_pred, _, sigma_f = self._augmented_points(Xf_n, Pf_n)
-            return sigma_pred, sigma_f
-        sigma_list = self.sigma_pred_set._sigma_point(Xf_n, Pf_n)
-        sigma_pred = np.array(sigma_list)             # (n_sigma, dim_x, 1)
-        n_sigma = sigma_pred.shape[0]
-        zeros_x = np.zeros((n_sigma, self.dim_x, 1))
-        sigma_f = self.param.f(sigma_pred, zeros_x, self.dt)
-        return sigma_pred, sigma_f
 
     # ------------------------------------------------------------------
     # Smoother
@@ -217,8 +182,7 @@ class NonLinear_UKS(NonLinear_UKF):
             on unexpected propagated errors.
         """
         # 1) Forward pass — UKF populates self.history
-        for _ in self.process_filter(N=N, data_generator=data_generator):
-            pass
+        predictions = self._forward_pass(N, data_generator)
 
         N_records: int = len(self.history)
         if N_records == 0:
@@ -249,9 +213,6 @@ class NonLinear_UKS(NonLinear_UKF):
             J = np.zeros((self.dim_x, dim_jnt))
             J[: self.dim_x, : self.dim_x] = self.eye_dim_x
 
-        sigma_set = self.sigma_pred_set if self._aug_set is None else self._aug_set
-        Wm, Wc = sigma_set.Wm, sigma_set.Wc
-
         weak_steps = 0
         for i in range(N_records - 2, -1, -1):
             cur = self.history[i]
@@ -264,20 +225,11 @@ class NonLinear_UKS(NonLinear_UKF):
             Ps_npo: np.ndarray = nxt["PXXkp1_smooth"]
             Pp_npo: np.ndarray = nxt["PXXkp1_predict"]   # already includes Q_x
 
-            # Regenerate the forward sigma points + propagate through f
-            sigma_pred, sigma_f = self._propagate_sigma_f_at(Xf_n, Pf_n)
-
-            # Backward-recomputed predicted mean (used self-consistently for
-            # both the cross-covariance diffs and the mean-update residual).
-            Xhat_npo = np.sum(Wm[:, None, None] * sigma_f, axis=0)
-
-            # Cross-covariance Cov(X_n, X_{n+1} | y_{1:n}) — shape (dim_x, dim_x).
+            # Predicted mean and Cov(X_n, X_{n+1} | y_{1:n}), kept by the forward pass.
             # Note: additive Q_x does NOT enter the cross-covariance — it is
             # noise injected after f and independent of X_n. Non-additive noise
             # is carried by the points.
-            diffs_X = sigma_pred - Xf_n
-            diffs_F = sigma_f - Xhat_npo
-            cross = np.einsum("i,ijk,ilk->jl", Wc, diffs_X, diffs_F)
+            Xhat_npo, cross = predictions[i]
 
             # Smoothing gain. Pp_npo comes from the forward (includes Q_x),
             # so the gain is consistent with the forward predicted covariance.

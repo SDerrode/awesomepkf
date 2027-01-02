@@ -161,7 +161,7 @@ class NonLinear_UPKF(PKF):
             )  # (n_sigma, dim_xy + dim_x, 1)
 
             # Vectorised call to g — single batch call instead of n_sigma scalar calls
-            z_batch, noise_batch = np.split(sigma_with_y, [self.dim_xy], axis=1)
+            z_batch, noise_batch = sigma_with_y[:, : self.dim_xy], sigma_with_y[:, self.dim_xy :]
             sigma_propag = self.param.g(
                 z_batch, noise_batch, self.dt
             )  # (n_sigma, dim_xy, 1)
@@ -178,6 +178,13 @@ class NonLinear_UPKF(PKF):
             # Force exact symmetry — protects the downstream Cholesky / Joseph
             # form against eps-level asymmetry from the einsum accumulation.
             Pkp1_predict = 0.5 * (Pkp1_predict + Pkp1_predict.T)
+            if self._predictions is not None:  # with Cov(X_n, Z_{n+1})
+                cross_X = np.einsum(
+                    "i,ijk,ilk->jl", self.sigma_point_set_obj.Wc,
+                    sigma_stack[:, : self.dim_x] - step.Xkp1_update, diffs,
+                )
+                # a copy: the check below can regularise the covariance in place
+                self._predictions.append((Zkp1_predict, Pkp1_predict.copy(), cross_X))
 
             # Validate predicted covariance — raises CovarianceError if invalid
             self._check_covariance(Pkp1_predict, step.k, name="Pkp1_predict")

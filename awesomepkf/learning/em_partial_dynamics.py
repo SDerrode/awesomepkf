@@ -38,8 +38,8 @@ covariance ``B mQ B^T`` of the input ``param``; the E-step model uses ``B = I``.
 
 E-step
 ------
-Run a linear smoother (``method="RTS"``) to get the smoothed
-latent means ``x̂_n = E[X_n | y_{1:N}]`` (``Xkp1_smooth``). The regressor of the
+Filter and smooth the record (``_e_step``) to get the smoothed latent means
+``x̂_n = E[X_n | y_{1:N}]``. The regressor of the
 learned column is the **observed** ``y_n``, so — unlike the noise M-step — no
 smoothed covariance/cross-covariance is needed: only the means enter.
 
@@ -89,14 +89,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.learning.em_partial_noise import (
+    _e_step,
     _effective_Q_of,
-    _gaussian_loglik,
+    _filter,
     _linear_param,
+    _observations,
 )
-from awesomepkf.utils.exceptions import CovarianceError, NumericalError, ParamError
+from awesomepkf.utils.exceptions import CovarianceError, NumericalError
 from awesomepkf.utils.numerics import correlation_form, psd_tol
 
 logger = logging.getLogger(__name__)
@@ -179,53 +180,16 @@ def _effective_Q(Q) -> np.ndarray:
 def _y_loglik(Y, A, Q, mz0, Pz0, dim_x) -> float:
     """Exact observed-data log-likelihood of ``y_{0:N}`` (pairwise Kalman filter).
 
-    Same convention as :func:`awesomepkf.learning.em_partial_noise._gaussian_loglik` on the
-    library filter's history: the prior term of ``y_0`` (which does not depend on
-    ``A`` or ``Q``) is left out, so the two agree to rounding. ``Q`` is used as given
+    The prior term of ``y_0`` (which does not depend on ``A`` or ``Q``) is left out, as in
+    the sum over the innovations of the library filter. ``Q`` is used as given
     (pass it through :func:`_effective_Q` to match the E-step). Returns ``-inf`` if
     an innovation covariance is not positive definite.
-
-    Once ``y_n`` is conditioned on, only ``x_n | y_{0:n} ~ N(m_n, P_n)`` remains
-    uncertain. The covariance recursion does not depend on the data; it is frozen
-    once ``P_n`` reaches its fixed point (to rounding), which leaves only the mean
-    recursion to run for the rest of the record.
     """
-    Y = np.asarray(Y, dtype=float)
-    A = np.asarray(A, dtype=float)
-    Q = np.asarray(Q, dtype=float)
-    dx = dim_x
-    A_x = A[:, :dx]
-    AyY = Y[:-1] @ A[:, dx:].T          # y-driven part of the predicted mean
-    m = np.asarray(mz0, dtype=float).ravel()
-    P = np.asarray(Pz0, dtype=float)
-    quad = logdet = 0.0
-    frozen = False
     with np.errstate(all="ignore"):
         try:
-            # condition the prior on y_0
-            G = P[:dx, dx:] @ np.linalg.inv(P[dx:, dx:])
-            m_x = m[:dx] + G @ (Y[0] - m[dx:])
-            P_x = P[:dx, :dx] - G @ P[dx:, :dx]
-            for n in range(1, len(Y)):
-                if not frozen:
-                    Pp = A_x @ P_x @ A_x.T + Q
-                    c = np.linalg.cholesky(Pp[dx:, dx:])
-                    S_inv = np.linalg.inv(c)
-                    S_inv = S_inv.T @ S_inv
-                    G = Pp[:dx, dx:] @ S_inv
-                    P_new = Pp[:dx, :dx] - G @ Pp[dx:, :dx]
-                    step_logdet = 2.0 * float(np.log(np.diag(c)).sum())
-                    frozen = bool(np.max(np.abs(P_new - P_x), initial=0.0)
-                                  <= 1e-15 * np.max(np.abs(P_new), initial=0.0))
-                    P_x = P_new
-                mp = A_x @ m_x + AyY[n - 1]
-                r = Y[n] - mp[dx:]
-                quad += r @ S_inv @ r
-                logdet += step_logdet
-                m_x = mp[:dx] + G @ r
+            ll = _filter(Y, np.asarray(A, dtype=float), np.asarray(Q, dtype=float), mz0, Pz0, dim_x)[2]
         except np.linalg.LinAlgError:
             return -np.inf
-    ll = -0.5 * ((len(Y) - 1) * Y.shape[1] * np.log(2.0 * np.pi) + logdet + quad)
     return float(ll) if np.isfinite(ll) else -np.inf
 
 
@@ -324,8 +288,7 @@ def estimate_dynamics_em(
         avoids chasing the weakly-identified back-action along a near-flat
         likelihood ridge.
     sKey : int, optional
-        Seed forwarded to the internal smoother (does not affect the linear
-        E-step; present for parity).
+        Not used: nothing is random here. Kept for compatibility.
     verbose : int
         ``0`` silent, ``1`` per-iteration log-likelihood, ``2`` also the blocks.
 
@@ -342,16 +305,8 @@ def estimate_dynamics_em(
     NumericalError
         If the observed second-moment ``S_yy = Σ_n y_n y_n^T`` is singular.
     """
-    records = list(data)
-    if len(records) < 2:
-        raise ParamError(f"EM needs at least 2 time steps (got {len(records)}).")
-    if any(np.isnan(np.asarray(rec[2], dtype=float)).any() for rec in records):
-        raise ParamError(
-            "estimate_dynamics_em: missing observations (NaN in y) are not "
-            "supported."
-        )
-
     dim_x, dim_y = int(param.dim_x), int(param.dim_y)
+    Y = _observations(data, dim_y, "estimate_dynamics_em")
     A = np.asarray(param.A, dtype=float).copy()
     A_xx = A[:dim_x, :dim_x].copy()   # fixed
     A_yx = A[dim_x:, :dim_x].copy()   # fixed
@@ -371,21 +326,14 @@ def estimate_dynamics_em(
     loglik: list[float] = []
     converged = False
     it = 0
+    Y0, Y1 = Y[:-1], Y[1:]                 # (T, dim_y)
+    S_yy = Y0.T @ Y0                        # (dim_y, dim_y)
     for it in range(1, max_iter + 1):
-        # ---- E-step: smoothed means with the current A. RTS gives those of VAR, which
-        # loses digits when a noise is far below the predicted variance ----
-        em_param = _linear_param(dim_x, dim_y, A, Qe, mz0, Pz0)
-        smoother = Linear_PKS(em_param, sKey=sKey, method="RTS")
-        smoother.process_N_data_smoother(N=None, data_generator=iter(records))
-        hist = smoother.history._history
-
-        loglik.append(_gaussian_loglik(smoother.history))
-
-        xh = np.array([np.asarray(rec["Xkp1_smooth"]).reshape(dim_x) for rec in hist])
-        y = np.array([np.asarray(rec["ykp1"]).reshape(dim_y) for rec in hist])
+        # ---- E-step with the current A: only the smoothed means are needed ----
+        _linear_param(dim_x, dim_y, A, Qe, mz0, Pz0)  # refuses an invalid iterate
+        xh, _, _, ll = _e_step(Y, A, Qe, mz0, Pz0, dim_x)
+        loglik.append(ll)
         X0, X1 = xh[:-1], xh[1:]           # (T, dim_x)
-        Y0, Y1 = y[:-1], y[1:]             # (T, dim_y)
-        S_yy = Y0.T @ Y0                    # (dim_y, dim_y)
 
         # ---- M-step: regression of each learned residual row on the observed y_n ----
         # Residuals with the learned column removed; when only one block is learned,

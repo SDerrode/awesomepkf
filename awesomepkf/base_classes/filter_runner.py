@@ -233,7 +233,13 @@ class FilterRunner(BaseRunner):
     # ------------------------------------------------------------------
 
     def run(self, i: int = 0) -> list:
-        """Execute the filter; return a copy of the recorded history."""
+        """Execute the filter; return a copy of the recorded history.
+
+        A smoother set as ``runner_instance`` runs both passes: its forward pass is the filter.
+        """
+        process = getattr(
+            self.runner_instance, "process_N_data_smoother", self.runner_instance.process_N_data
+        )
 
         if self.mode == "from_file":
             if not Path(self.data_filename).exists():
@@ -241,7 +247,7 @@ class FilterRunner(BaseRunner):
                     f"Data file not found: {self.data_filename!r}."
                 )
             try:
-                self.runner_instance.process_N_data(
+                process(
                     N=None,
                     data_generator=file_data_generator(
                         self.data_filename,
@@ -259,7 +265,7 @@ class FilterRunner(BaseRunner):
             history_filename = f"history_run_{self.spec.name}_file_{i}.pkl"
         else:
             try:
-                self.runner_instance.process_N_data(N=self.N)
+                process(N=self.N)
             except PKFError:
                 raise
             except Exception as e:

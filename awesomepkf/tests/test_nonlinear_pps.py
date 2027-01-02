@@ -332,22 +332,16 @@ class TestNonLinearPPSExceptionPolicy:
         emit a single ``WARNING`` per offending step. We force the
         condition by monkey-patching the backward kernel inputs."""
         from awesomepkf.classes import nonlinear_pps as pps_mod
-        # Run a normal forward + backward to verify the WARNING path is
-        # exercised under conditions where the unnormalised weights vanish.
-        # Easiest reliable trigger: force the backward `np.exp` of an
-        # all-(-inf) log_norm_D — achievable by clamping log_D to -inf in
-        # one iteration. We do this surgically via monkeypatching logsumexp
-        # to return +inf on a single call (which makes log_norm_D = -inf).
-        call_state = {"hit": False}
-        original_logsumexp = pps_mod.logsumexp
+        # One call of cdist returns infinite distances: no particle explains the next ones.
+        original_cdist = pps_mod.cdist
+        calls = []
 
-        def patched_logsumexp(arr, axis=0):
-            if not call_state["hit"]:
-                call_state["hit"] = True
-                return np.full(arr.shape[1], np.inf)   # log_Z = +inf → log_D - log_Z = -inf
-            return original_logsumexp(arr, axis=axis)
+        def patched_cdist(a, b, metric):
+            calls.append(1)
+            d = original_cdist(a, b, metric)
+            return np.full_like(d, np.inf) if len(calls) == 1 else d
 
-        monkeypatch.setattr(pps_mod, "logsumexp", patched_logsumexp)
+        monkeypatch.setattr(pps_mod, "cdist", patched_cdist)
 
         with caplog.at_level(logging.WARNING, logger="awesomepkf.classes.nonlinear_pps"):
             pps = NonLinear_PPS(

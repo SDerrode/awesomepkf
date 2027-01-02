@@ -418,7 +418,7 @@ class TestNonAdditiveNoise:
         assert uks.additive_noise is False
         Wm = uks._aug_set.Wm
         for cur, nxt in itertools.pairwise(uks.history):
-            _, sigma_f = uks._propagate_sigma_f_at(cur["Xkp1_update"], cur["PXXkp1_update"])
+            _, _, sigma_f = uks._augmented_points(cur["Xkp1_update"], cur["PXXkp1_update"])
             np.testing.assert_allclose(
                 np.sum(Wm[:, None, None] * sigma_f, axis=0), nxt["Xkp1_predict"], rtol=1e-12
             )

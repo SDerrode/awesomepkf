@@ -27,8 +27,8 @@ import logging
 from collections.abc import Iterator
 
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve
-from scipy.special import logsumexp
+from scipy.linalg import LinAlgError, cholesky, solve_triangular
+from scipy.spatial.distance import cdist
 
 from awesomepkf.classes.nonlinear_ppf import NonLinear_PPF
 from awesomepkf.classes.param_linear import ParamLinear
@@ -106,13 +106,14 @@ class NonLinear_PPS(NonLinear_PPF):
     Cost
     ----
     Forward: :math:`O(N \\cdot n_p)`. Backward: :math:`O(N \\cdot n_p^2)`.
+    Each backward step needs one ``(n_p, n_p)`` matrix.
     Memory: ``N`` particle clouds of shape ``(n_p, dim_x, 1)`` plus the
     weight vectors of shape ``(n_p,)``, in addition to the regular
     PKFStep fields.
 
     Numerical safeguards
     --------------------
-    The backward kernel evaluation uses ``scipy.special.logsumexp`` to
+    The backward kernel evaluation works with logarithms (log-sum-exp) to
     avoid underflow when the forward and next-step particle clouds are
     far apart in state space. If the total of the smoothed weights
     underflows to zero or becomes non-finite at some step, the
@@ -313,9 +314,9 @@ class NonLinear_PPS(NonLinear_PPF):
         # an O(1) smoothing bias that does not vanish as n_p -> inf).
         Sigma_zz: np.ndarray = self.param.mQ
         try:
-            c_sig, low_sig = cho_factor(Sigma_zz)
-            Sigma_zz_inv: np.ndarray = cho_solve(
-                (c_sig, low_sig), np.eye(self.dim_xy)
+            # Whitening W: Sigma_zz^{-1} = W^T W, hence d^T Sigma_zz^{-1} d = |W d|^2
+            W: np.ndarray = solve_triangular(
+                cholesky(Sigma_zz, lower=True), np.eye(self.dim_xy), lower=True
             )
         except (LinAlgError, ValueError) as e:
             raise CovarianceError(
@@ -325,6 +326,8 @@ class NonLinear_PPS(NonLinear_PPF):
                 matrix_name="mQ",
                 step=-1,
             ) from e
+
+        W_x, W_y = W[:, : self.dim_x], W[:, self.dim_x :]
 
         # 3) Terminal step: smoothed = filtered
         last = self.history[N_records - 1]
@@ -368,35 +371,25 @@ class NonLinear_PPS(NonLinear_PPF):
             #   log_D[i, j] = -0.5 d_{ij}^T Sigma_zz^{-1} d_{ij},
             #   d_{ij} = ( xi_{j,n+1} - mu_x[i] ; y_{n+1} - mu_y[i] ).
             y_npo: np.ndarray = nxt["ykp1"][:, 0]              # (dim_y,)  y_{n+1}
-            diff_x = particles_npo[None, :, :, 0] - mu_x[:, None, :]   # (i, j, dim_x)
-            diff_y = (y_npo[None, :] - mu_y)[:, None, :]               # (i, 1, dim_y)
-            diff_z = np.concatenate(
-                [diff_x, np.broadcast_to(diff_y, (*diff_x.shape[:2], self.dim_y))],
-                axis=2,
-            )                                                  # (i, j, dim_xy)
-            # Fused contraction with path optimisation.
-            quad = np.einsum(
-                "ijk,kl,ijl->ij", diff_z, Sigma_zz_inv, diff_z, optimize=True,
-            )
-            log_D = -0.5 * quad                                # (n_p, n_p)
+            # W d_{ij} = W_x xi_{j,n+1} - (W_x mu_x[i] - W_y (y_{n+1} - mu_y[i])): the form is
+            # a squared distance between two clouds of n_p points.
+            log_K = cdist(
+                mu_x @ W_x.T - (y_npo - mu_y) @ W_y.T,
+                particles_npo[:, :, 0] @ W_x.T,
+                "sqeuclidean",
+            )                                                  # (n_p, n_p)
+            log_K *= -0.5
             # A particle that leaves the domain of the model has no successor.
-            log_D[~np.isfinite(z_out).all(axis=(1, 2))] = -np.inf
+            log_K[~np.isfinite(z_out).all(axis=(1, 2))] = -np.inf
 
-            # Backward kernel normaliser per column j:
-            #   log Z_j = logsumexp_l ( log w_n[l] + log_D[l, j] )
-            log_w_n = np.where(
-                w_n > 0, np.log(np.maximum(w_n, 1e-300)), -np.inf,
-            )
-            log_inner = log_w_n[:, None] + log_D                # (n_p, n_p)
-            log_Z = logsumexp(log_inner, axis=0)                # (n_p,)
-
-            # FFBSm smoothed weights:
-            #   tilde_w_n[i] = w_n[i] * sum_j tilde_w_npo[j] * D[i, j] / Z_j
-            log_norm_D = log_D - log_Z[None, :]                 # (n_p, n_p)
-            backward_sum = np.einsum(
-                "ij,j->i", np.exp(log_norm_D), w_smooth_npo,
-            )
-            w_smooth_n = w_n * backward_sum
+            # FFBSm smoothed weights, with Z_j = sum_l w_n[l] D[l, j]:
+            #   tilde_w_n[i] = sum_j tilde_w_npo[j] * w_n[i] D[i, j] / Z_j
+            # Each column is divided by its maximum first (log-sum-exp).
+            with np.errstate(divide="ignore", invalid="ignore"):
+                log_K += np.log(w_n)[:, None]                  # a zero weight gives -inf
+                log_K -= log_K.max(axis=0)                     # a column of -inf gives NaN, caught below
+            K = np.exp(log_K, out=log_K)
+            w_smooth_n = K @ (w_smooth_npo / K.sum(axis=0))
 
             total = w_smooth_n.sum()
             if not np.isfinite(total) or total <= 0.0:

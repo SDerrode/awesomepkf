@@ -201,6 +201,10 @@ class PKF:
         # Random number generator
         self.__randSimulation = SeedGenerator(sKey)
 
+        # What the backward pass needs from each prediction; a list only while a smoother
+        # runs its forward pass (see _forward_pass).
+        self._predictions: list | None = None
+
         # Ground truth availability — set to False if xkp1 is None at first step
         self.ground_truth: bool = True
 
@@ -327,6 +331,20 @@ class PKF:
         except RuntimeError as e:
             raise FilterError("Unexpected runtime error in process_filter.") from e
         return list(result)
+
+    def _forward_pass(self, N: int | None, data_generator: Generator | None) -> list:
+        """Run the filter for a smoother; return the moments kept by each prediction step.
+
+        Entry ``n`` holds the moments of the prediction ``n -> n+1``: the backward pass
+        needs them again, and they cost one evaluation of the model.
+        """
+        self._predictions = []
+        try:
+            for _ in self.process_filter(N=N, data_generator=data_generator):
+                pass
+            return self._predictions
+        finally:
+            self._predictions = None
 
     @staticmethod
     def _validate_N(N: int | None, has_generator: bool = True) -> None:

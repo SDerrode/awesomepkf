@@ -177,6 +177,9 @@ class NonLinear_EPKF(PKF):
             # asymmetry of order machine-eps creeps in. Forcing P = (P+Pᵀ)/2
             # keeps the downstream Cholesky / Joseph form well-defined.
             Pkp1_predict = 0.5 * (Pkp1_predict + Pkp1_predict.T)
+            if self._predictions is not None:  # Cov(X_n, Z_{n+1}) = [P^{xx}, 0] A^T
+                # a copy: the check below can regularise the covariance in place
+                self._predictions.append((Pkp1_predict.copy(), (accel_xy_xy @ An.T)[: self.dim_x]))
 
             # Validate predicted covariance — raises CovarianceError if invalid
             self._check_covariance(Pkp1_predict, step.k, name="Pkp1_predict")

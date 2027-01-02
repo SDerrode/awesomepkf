@@ -46,8 +46,8 @@ X-block occupies indices ``[0:dim_x]``. We take the noise-injection factor
 
 E-step
 ------
-Run the **variational** linear smoother (``method="VAR"``), which
-stores the lag-one cross-covariance ``Mk_smooth``, to get, per step ``n``:
+A pairwise Kalman filter and an RTS backward pass on arrays (``_e_step``) give, per
+step ``n``, the same moments as ``Linear_PKS(method="RTS")``:
 
 - ``x̂_n = E[X_n | y_{1:N}]``                (``Xkp1_smooth``)
 - ``P_n = Cov(X_n | y_{1:N})``              (``PXXkp1_smooth``)
@@ -75,9 +75,8 @@ import logging
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.linalg import LinAlgError, cho_factor, cho_solve, solve_discrete_lyapunov
+from scipy.linalg import solve_discrete_lyapunov
 
-from awesomepkf.classes.linear_pks import Linear_PKS
 from awesomepkf.classes.param_linear import ParamLinear
 from awesomepkf.models.linear._amq import LinearAmQ
 from awesomepkf.utils.exceptions import NumericalError, ParamError
@@ -140,43 +139,119 @@ def _linear_param(dim_x, dim_y, A, Q, mz0, Pz0) -> ParamLinear:
     return param
 
 
-def _embed_xx(P_xx: np.ndarray, dim_x: int, dim_xy: int) -> np.ndarray:
-    """Embed a ``(dim_x, dim_x)`` block into the X-X corner of a
-    ``(dim_xy, dim_xy)`` zero matrix (the only block carrying X-uncertainty,
-    since Y is observed)."""
-    out = np.zeros((dim_xy, dim_xy))
-    out[:dim_x, :dim_x] = P_xx
-    return out
+def _observations(data, dim_y: int, caller: str) -> np.ndarray:
+    """The observed ``y`` of ``(k, x, y)`` triples as an ``(R, dim_y)`` array."""
+    try:
+        Y = np.array([np.asarray(rec[2], dtype=float).reshape(dim_y) for rec in data])
+    except ValueError as exc:
+        raise ParamError(f"{caller}: each y must have dim_y = {dim_y} values ({exc}).") from exc
+    if len(Y) < 2:
+        raise ParamError(f"EM needs at least 2 time steps (got {len(Y)}).")
+    if np.isnan(Y).any():
+        raise ParamError(f"{caller}: missing observations (NaN in y) are not supported.")
+    if np.isinf(Y).any():
+        raise ParamError(f"{caller}: infinite value in y.")
+    return Y
 
 
-def _gaussian_loglik(history) -> float:
-    """Observed-data log-likelihood from the forward innovation decomposition:
-    ``Σ_n log N(i_n; 0, S_n)`` using ``ikp1`` / ``Skp1`` in the filter history.
+def _settled(P_new: np.ndarray, P: np.ndarray) -> bool:
+    """Whether two successive covariances are equal to rounding, each variable in its own units."""
+    sd = np.sqrt(np.abs(np.diag(P_new)))
+    return bool((np.abs(P_new - P) <= 1e-15 * np.outer(sd, sd)).all())
 
-    The first record (``k=0``) is the prior, not a one-step prediction: it
-    carries placeholder ``ikp1=0`` / ``Skp1=I`` (a Q-independent constant), so it
-    is skipped — the sum runs over the genuine innovations ``k=1..N``."""
-    ll = 0.0
-    log2pi = float(np.log(2.0 * np.pi))
-    for rec in history._history[1:]:
-        i = rec.get("ikp1")
-        S = rec.get("Skp1")
-        if i is None or S is None:
-            continue
-        i = np.asarray(i).reshape(-1, 1)
-        S = np.asarray(S)
+
+def _filter(Y, A, Q, mz0, Pz0, dim_x):
+    """Pairwise Kalman filter on a full record: ``(m, Ps, loglik)``.
+
+    ``m`` holds the means of ``x_n | y_{0:n}``, shape ``(R, dim_x)``. ``Ps`` lists their
+    covariances up to the step where they stop changing: the last one holds for the rest of
+    the record. They do not depend on the data, so the steps left are a recursion on the
+    mean with a constant gain. ``loglik`` leaves out the prior term of ``y_0``, which does
+    not depend on ``A`` or ``Q``. Raises ``LinAlgError`` if an innovation covariance is not
+    positive definite.
+    """
+    dx, R = dim_x, len(Y)
+    A_x = A[:, :dx]
+    C = Y[:-1] @ A[:, dx:].T                         # part of the predicted mean that y_n gives
+    m0, P0 = np.asarray(mz0, dtype=float).ravel(), np.asarray(Pz0, dtype=float)
+    m = np.empty((R, dx))
+    G = P0[:dx, dx:] @ np.linalg.inv(P0[dx:, dx:])   # condition the prior on y_0
+    m[0] = m0[:dx] + G @ (Y[0] - m0[dx:])
+    Ps = [P0[:dx, :dx] - G @ P0[dx:, :dx]]
+    quad = logdet = 0.0
+    n, settled = 1, False
+    while n < R and not settled:
+        Pp = A_x @ Ps[-1] @ A_x.T + Q
+        c = np.linalg.cholesky(Pp[dx:, dx:])
+        S_inv = np.linalg.inv(c)
+        S_inv = S_inv.T @ S_inv
+        G = Pp[:dx, dx:] @ S_inv
+        P = Pp[:dx, :dx] - G @ Pp[dx:, :dx]
+        step_logdet = 2.0 * float(np.log(np.diag(c)).sum())
+        settled = _settled(P, Ps[-1])
+        Ps.append(P)
+        mp = A_x @ m[n - 1] + C[n - 1]
+        r = Y[n] - mp[dx:]
+        quad += r @ S_inv @ r
+        logdet += step_logdet
+        m[n] = mp[:dx] + G @ r
+        n += 1
+    if n < R:                                        # constant gain
+        F = A_x[:dx] - G @ A_x[dx:]
+        r = Y[n:] - C[n - 1:, dx:]                   # innovation without A_yx m_{k-1}
+        b = C[n - 1:, :dx] + r @ G.T
+        for k in range(n, R):
+            m[k] = F @ m[k - 1] + b[k - n]
+        r = r - m[n - 1:-1] @ A_x[dx:].T
+        quad += np.einsum("ni,ij,nj->", r, S_inv, r)
+        logdet += (R - n) * step_logdet
+    return m, Ps, -0.5 * ((R - 1) * Y.shape[1] * np.log(2.0 * np.pi) + logdet + quad)
+
+
+def _e_step(Y, A, Q, mz0, Pz0, dim_x):
+    """Moments of the hidden ``x`` given the whole record: ``(xs, Ps, Ms, loglik)``.
+
+    Smoothed means ``(R, dim_x)``, covariances ``(R, dim_x, dim_x)`` and lag-one covariances
+    ``Ms[n] = Cov(X_{n+1}, X_n | y)``, for ``n < R - 1``: what the RTS pass of ``Linear_PKS``
+    gives, from arrays. The backward recursion is
+    ``x_n | z_{n+1}, y_{0:n} ~ N(m_n + J_n (z_{n+1} - zp_{n+1}), V_n)``.
+    """
+    dx, R = dim_x, len(Y)
+    A_x = A[:, :dx]
+    with np.errstate(all="ignore"):                  # a diverging iterate is caught below
         try:
-            cf = cho_factor(S, lower=True, check_finite=False)
-        except LinAlgError as exc:
+            m, Ps, loglik = _filter(Y, A, Q, mz0, Pz0, dx)
+            P = np.array(Ps[: R - 1])                # one per step, until they settle
+            PAt = P @ A_x.T
+            J = np.linalg.solve(A_x @ PAt + Q, PAt.transpose(0, 2, 1)).transpose(0, 2, 1)
+        except np.linalg.LinAlgError as exc:
             raise NumericalError(
-                "Innovation covariance S is not positive-definite while "
-                "evaluating the log-likelihood.",
+                "Innovation covariance S is not positive-definite in the E-step.",
                 matrix_name="Skp1",
             ) from exc
-        logdet = 2.0 * float(np.sum(np.log(np.diag(cf[0]))))
-        quad = float((i.T @ cho_solve(cf, i, check_finite=False)).item())
-        ll += -0.5 * (S.shape[0] * log2pi + logdet + quad)
-    return ll
+        W = np.eye(dx) - J @ A_x
+        V = W @ P @ W.transpose(0, 2, 1) + J @ Q @ J.transpose(0, 2, 1)
+        last = len(J) - 1                            # J and V are constant from this step on
+        J_n = J[np.minimum(np.arange(R - 1), last)]
+        zp = m[:-1] @ A_x.T + Y[:-1] @ A[:, dx:].T
+        known = np.hstack([np.zeros((R - 1, dx)), Y[1:]]) - zp
+        c = m[:-1] + np.einsum("nij,nj->ni", J_n, known)
+
+        xs, Ps_s, Ms = m.copy(), np.empty((R, dx, dx)), np.empty((R - 1, dx, dx))
+        Ps_s[-1] = Ps[-1]
+        settled = False
+        for n in range(R - 2, -1, -1):
+            Jx = J_n[n, :, :dx]
+            xs[n] = c[n] + Jx @ xs[n + 1]
+            if settled and n >= last:
+                Ms[n], Ps_s[n] = Ms[n + 1], Ps_s[n + 1]
+                continue
+            Ms[n] = Ps_s[n + 1] @ Jx.T
+            Ps_s[n] = V[min(n, last)] + Jx @ Ms[n]
+            settled = _settled(Ps_s[n], Ps_s[n + 1])
+    if not (np.isfinite(loglik) and np.isfinite(xs).all() and np.isfinite(Ps_s).all()):
+        raise NumericalError("The E-step gives values that are not finite.")
+    return xs, Ps_s, Ms, float(loglik)
 
 
 def _identifiable_noise_rank(A, Q, dim_x, block_diagonal) -> tuple[int, int]:
@@ -255,8 +330,7 @@ def estimate_noise_em(
         Stop when both the relative log-likelihood increase and the relative
         ``Q`` change fall below ``tol``.
     sKey : int, optional
-        Seed forwarded to the internal smoother (does not affect the linear
-        E-step result; present for reproducibility/parity).
+        Not used: nothing is random here. Kept for compatibility.
     verbose : int
         ``0`` silent, ``1`` per-iteration log-likelihood, ``2`` also ``Q``.
 
@@ -282,18 +356,9 @@ def estimate_noise_em(
     identify ``Q_xx`` when ``dim_y`` is too small for ``dim_x``.
     See the module docstring for the full identifiability discussion.
     """
-    records = list(data)
-    if len(records) < 2:
-        raise ParamError("EM needs at least 2 time steps (got "
-                         f"{len(records)}).")
-    if any(np.isnan(np.asarray(rec[2], dtype=float)).any() for rec in records):
-        raise ParamError(
-            "estimate_noise_em: missing observations (NaN in y) are not "
-            "supported."
-        )
-
     dim_x, dim_y = int(param.dim_x), int(param.dim_y)
     dim_xy = dim_x + dim_y
+    Y = _observations(data, dim_y, "estimate_noise_em")
     A = np.asarray(param.A, dtype=float)
 
     if Q_init is None:
@@ -326,40 +391,20 @@ def estimate_noise_em(
     Pz0 = np.asarray(param.Pz0, dtype=float)
 
     for it in range(1, max_iter + 1):
-        # ---- build a smoother with the current Q, run E-step ----
-        em_param = _linear_param(dim_x, dim_y, A, Q, mz0, Pz0)
-        smoother = Linear_PKS(em_param, sKey=sKey, method="VAR")
-        smoother.process_N_data_smoother(N=None, data_generator=iter(records))
-        hist = smoother.history._history
-        R = len(hist)
-
-        ll = _gaussian_loglik(smoother.history)
+        # ---- E-step with the current Q ----
+        _linear_param(dim_x, dim_y, A, Q, mz0, Pz0)  # refuses an invalid iterate
+        xs, Ps, Ms, ll = _e_step(Y, A, Q, mz0, Pz0, dim_x)
         loglik.append(ll)
 
-        # ---- assemble joint smoothed moments and the M-step numerator ----
-        # ẑ_n, Cov_n (XX = P_n), Cross_n (XX = M_n^T) for n = 0..R-1.
-        zhat = np.empty((R, dim_xy, 1))
-        cov = [None] * R          # Cov(Z_n | Y) = embed_xx(P_n)
-        cross = [None] * (R - 1)  # Cov(Z_n, Z_{n+1} | Y) = embed_xx(M_n^T)
-        for n in range(R):
-            rec = hist[n]
-            xh = np.asarray(rec["Xkp1_smooth"]).reshape(dim_x, 1)
-            y = np.asarray(rec["ykp1"]).reshape(dim_y, 1)
-            zhat[n] = np.vstack([xh, y])
-            cov[n] = _embed_xx(np.asarray(rec["PXXkp1_smooth"]), dim_x, dim_xy)
-            if n < R - 1:
-                M = np.asarray(rec["Mk_smooth"])              # Cov(X_{n+1}, X_n)
-                cross[n] = _embed_xx(M.T, dim_x, dim_xy)      # Cov(X_n, X_{n+1})
-
-        T = R - 1  # number of transitions
-        Q_new = np.zeros((dim_xy, dim_xy))
-        for n in range(T):
-            S_nn = zhat[n] @ zhat[n].T + cov[n]
-            S_npn = zhat[n] @ zhat[n + 1].T + cross[n]          # Σ_{n,n+1}
-            S_pp = zhat[n + 1] @ zhat[n + 1].T + cov[n + 1]
-            A_Snpn = A @ S_npn
-            Q_new += S_pp - A_Snpn - A_Snpn.T + A @ S_nn @ A.T
-        Q_new = Q_new / T
+        # ---- M-step: mean residuals, then the covariance of x around its mean ----
+        Z = np.hstack([xs, Y])
+        E = Z[1:] - Z[:-1] @ A.T
+        A_x = A[:, :dim_x]
+        cross = np.zeros((dim_xy, dim_xy))
+        cross[:, :dim_x] = A_x @ Ms.sum(axis=0).T            # A Σ_n Cov(Z_n, Z_{n+1})
+        Q_new = E.T @ E + A_x @ Ps[:-1].sum(axis=0) @ A_x.T - cross - cross.T
+        Q_new[:dim_x, :dim_x] += Ps[1:].sum(axis=0)
+        Q_new = Q_new / len(E)
         Q_new = 0.5 * (Q_new + Q_new.T)  # symmetrise for numerical PSD
         if block_diagonal:
             # Constrained M-step: ML for a block-diagonal Q is just the diagonal

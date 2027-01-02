@@ -104,3 +104,23 @@ def test_cancel_still_emits_finished(qtbot):
     worker.finished.connect(captured.append)
     worker.run()
     assert captured == [{"cancelled": True}]
+
+
+def test_filter_and_smoother_share_one_forward_pass(monkeypatch):
+    """The smoother used to run the filter a second time on the same data."""
+    from awesomepkf.classes.linear_pkf import Linear_PKF
+    from awesomepkf.gui.workers.filter_worker import FilterJob, FilterWorker
+
+    calls = []
+    original = Linear_PKF.process_filter
+
+    def counted(self, *args, **kwargs):
+        calls.append(type(self).__name__)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Linear_PKF, "process_filter", counted)
+    job = {"filter_name": "pkf", "model_name": "model_x1_y1_AQ_pairwise", "mode": "simulation", "n_steps": 30, "seed": 0}
+    both = FilterWorker(FilterJob(**job, smoother=True)).execute()
+    assert calls == ["Linear_PKS"] and both["smoother_used"]
+    alone = FilterWorker(FilterJob(**job)).execute()
+    assert both["metrics"] == alone["metrics"]

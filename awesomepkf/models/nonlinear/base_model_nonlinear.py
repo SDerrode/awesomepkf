@@ -80,9 +80,8 @@ class BaseModelNonLinear:
                 assert z.shape[0] == noise_z.shape[0]
 
         try:
-            axis = 1 if z.ndim == 3 else 0
-            x, y = np.split(z, [self.dim_x], axis=axis)
-            nx, ny = np.split(noise_z, [self.dim_x], axis=axis)
+            x, y = z[..., : self.dim_x, :], z[..., self.dim_x :, :]
+            nx, ny = noise_z[..., : self.dim_x, :], noise_z[..., self.dim_x :, :]
             return self._g(x, y, nx, ny, dt)
         except NumericalError:
             raise
@@ -103,9 +102,8 @@ class BaseModelNonLinear:
                 assert z.shape[0] == noise_z.shape[0]
 
         try:
-            axis = 1 if z.ndim == 3 else 0
-            x, y = np.split(z, [self.dim_x], axis=axis)
-            nx, ny = np.split(noise_z, [self.dim_x], axis=axis)
+            x, y = z[..., : self.dim_x, :], z[..., self.dim_x :, :]
+            nx, ny = noise_z[..., : self.dim_x, :], noise_z[..., self.dim_x :, :]
             return self._jacobiens_g(x, y, nx, ny, dt)
         except NumericalError:
             raise
